@@ -1,6 +1,6 @@
 <div align="center">
 <h1 id="kurobridge-adapter-koishi">
-  <img src=".github/assets/wordmark.svg" alt="KuroBridge Adapter-Koishi" width="800">
+  <img src=".github/assets/wordmark.svg" alt="KuroBridge Adapter-Koishi" width="1000">
 </h1>
 <p>
   <a href="https://github.com/Kuro-Bridge/Adapter-Koishi/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Kuro-Bridge/Adapter-Koishi/ci.yml?style=flat-square&label=CI" alt="CI"></a>&emsp;

@@ -1,6 +1,6 @@
 # 协议依赖与 golden 契约
 
-协议线格式的 SSOT 是 KuroProtocol 仓，本插件经 npm 包 `@kuro-bridge/protocol`（`package.json` 依赖 `^0.4.0`）消费，不做任何本地镜像或产物内联。协议包是普通 external 运行时依赖：0.4.0 起 `exports` 含 `require` 条件，CJS 产物可直接解析；tsdown 配置 `deps.bundle: false`，协议包不打进产物。
+协议线格式的 SSOT 是 KuroProtocol 仓，本插件经 npm 包 `@kuro-bridge/protocol`（`package.json` 依赖 `^1.0.0`）消费，不做任何本地镜像或产物内联。协议包是普通 external 运行时依赖：0.4.0 起 `exports` 含 `require` 条件，CJS 产物可直接解析；tsdown 配置 `deps.bundle: false`，协议包不打进产物。
 
 ## 单点出口
 
@@ -14,15 +14,15 @@
 
 **`src/protocol/golden.test.ts`——线格式对表**，对象为包导出：
 
-- 常量逐字：`PROTOCOL_NAME = "kurobridge-ws"`、`PROTOCOL_VERSION = "0.4.0"`、`WS_SUBPROTOCOL = "kurobridge-ws.v1"`。
+- 常量逐字：`PROTOCOL_NAME = "kurobridge-ws"`、`PROTOCOL_VERSION = "1.0.0"`、`WS_SUBPROTOCOL = "kurobridge-ws.v1"`、`KNOWN_CAPABILITIES` 与 `ERROR_CODES`。
 - 版本兼容语义：`isProtocolVersionCompatible` 主版本号相同即兼容，非法版本串不兼容。
 - `encodeFrame` 逐字节：事件帧 header 仅 `type` 无 `id`；请求帧 `type + id`（id 存在才产生字段）；body 键序 = 传入对象插入序。
 - 双向 schema：正形收窄为扁平消息、错形拒绝；方向误用与 `wsOutboundFrame` 全帧集。
 
 **`src/protocol/golden.fixtures.test.ts`——包内金样本**。0.4.0 起发布件自带金样本夹具（fixtures 不经 `exports` 暴露，测试经 `require.resolve` 定位包根后按文件读取）：
 
-- 版本目录对齐：`fixtures/v<major.minor>` 与 `PROTOCOL_VERSION` 的 major.minor 一致，且 fixtures 根下只有当前版本目录。
-- 全量夹具逐个通过包导出的 `validateFixture` 契约校验（不少于发布件声称的 16 份）。
+- 版本目录对齐：`fixtures/v<major.minor>` 与 `PROTOCOL_VERSION` 的 major.minor 一致（1.0.0 对应 `fixtures/v1.0`）。
+- 全量夹具逐个通过包导出的 `validateFixture` 契约校验（不少于 1.0.0 发布件声称的 25 份）。
 - `SHA256SUMS` 双向完整性：清单逐条实算匹配，盘上文件全部被列出。
 
 ## 协议升级操作

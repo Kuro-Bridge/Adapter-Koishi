@@ -49,7 +49,7 @@
     "release": "changeset version && bun run gate && bun run verify:release"
   },
   "dependencies": {
-    "@kuro-bridge/protocol": "^0.4.1",
+    "@kuro-bridge/protocol": "^1.0.0",
     "ws": "^8.18.0",
     "zod": "^4.0.0"
   },

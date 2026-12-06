@@ -145,8 +145,9 @@ async function setupPlugin(
                     ok: true,
                     serverId: "fake-server",
                     version: "1.0.0",
-                    protocolVersion: "0.4.0",
+                    protocolVersion: "1.0.0",
                     channelBindings: bindings,
+                    capabilities: ["command_streaming"],
                 },
             });
         }
@@ -171,7 +172,8 @@ describe("Koishi 装配", () => {
         expect(hello?.body).toMatchObject({
             peerId: "koishi-test",
             platform: "koishi",
-            protocolVersion: "0.4.1",
+            protocolVersion: "1.0.0",
+            capabilities: ["command_streaming"],
         });
         expect((hello?.body as { version?: string } | undefined)?.version).toMatch(
             /^\d+\.\d+\.\d+$|^unknown/,
@@ -312,7 +314,7 @@ describe("Koishi 装配", () => {
                         ok: true,
                         serverId: "fake",
                         version: "1.0.0",
-                        protocolVersion: "0.4.0",
+                        protocolVersion: "1.0.0",
                         channelBindings: ["967493177"],
                     },
                 });

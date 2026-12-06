@@ -30,7 +30,7 @@
 | `pingIntervalMs` | `15000` | 应用层心跳间隔（ms，须显著小于服务端 30s 空闲阈值） |
 | `stripColorCodes` | `true` | 剥离 MC `§` 颜色代码 |
 | `maxMessageLength` | `1500` | 出站文本上限（UTF-16 码元，超长截断） |
-| `*Template` | — | `chatTemplate` / `joinTemplate` / `leaveTemplate` / `deathTemplate`（占位符 `{player}` `{content}` `{message}`） |
+| `*Template` | — | `chatTemplate` / `joinTemplate` / `leaveTemplate` / `deathTemplate` / `advancementTemplate` / `kickTemplate` / `banTemplate` / `broadcastTemplate` / `serverSwitchTemplate` |
 
 ---
 

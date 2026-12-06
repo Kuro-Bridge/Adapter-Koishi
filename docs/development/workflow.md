@@ -44,7 +44,7 @@ tsdown 入口 `src/index.ts`，产物固定 CJS（`lib/index.cjs`）：Koishi lo
 - **Schema 显式注解 + exactOptionalPropertyTypes**：对空 object 的 Schema 推断会触发 TS2375——显式注解 `Schema<Config>` 并为 Config 声明全字段（现状做法），不要用无字段的推断形态。
 - **koishi import 实为 shim**：peerDependencies 是 `npm:@koishi-ce/koishi-shim`，直接 `import {} from "koishi"` 即可。
 - **索引签名键访问的规则冲突**：tsc `noPropertyAccessFromIndexSignature` 与 biome `useLiteralKeys` 在 Record 字面量 key 访问上互斥——动态 key 用 `attrString(el, key)` 式取值助手绕开（见 `src/translate.ts`）。
-- **协议帧字段名差异**：death 帧字段是 `player` / `message`，join / leave 是 `playerName`——照抄协议 SSOT，不「修正」。
+- **协议帧字段统一（1.0.0）**：`death` 与 `join` / `leave` 等玩家事件已统一使用 `playerName`，`hello_ack` 失败体已统一为 `errorBodySchema`（`error` + 可选 `code`）——严格以 `@kuro-bridge/protocol` SSOT 为准。
 - **服务端 30s 空闲只认应用层帧**：心跳间隔必须显著小于 30s（缺省 15s），见 [architecture/connection.md](../architecture/connection.md)。
 
 ## 参考资源

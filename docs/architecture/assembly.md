@@ -12,7 +12,7 @@
 | `client` | string | 运行时算 | 自报身份串，缺省 `koishi-plugin-kurobridge/<版本>` |
 | `commandPrefix` | string | `"/"` | 消息以该前缀开头 → 游戏命令，不再作为聊天发送 |
 | `pingIntervalMs` | number | `15000` | 应用层心跳间隔（ms），须显著小于服务端 30s 空闲阈值 |
-| `chatTemplate` 等四模板 | string | 见 [translation.md](translation.md) | chat / join / leave / death 渲染模板 |
+| `chatTemplate` 等九模板 | string | 见 [translation.md](translation.md) | chat / join / leave / death / advancement / kick / ban / broadcast / server_switch 渲染模板 |
 | `stripColorCodes` | boolean | `true` | 剥离 `§` 色码 |
 | `maxMessageLength` | number | `1500` | 出站文本上限（UTF-16 码元） |
 

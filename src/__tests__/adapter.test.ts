@@ -33,6 +33,7 @@ function makeAdapter(
     overrides?: {
         commandPrefix?: string;
         commandTimeoutMs?: number;
+        commandStreamIdleTimeoutMs?: number;
         queryTimeoutMs?: number;
         render?: Partial<RenderOptions>;
     },
@@ -40,10 +41,14 @@ function makeAdapter(
     adapter: KurobridgeAdapter;
     events: { type: GameEventType; rendered: string; channel: string }[];
     statuses: unknown[];
+    serverStarts: unknown[];
+    serverStops: unknown[];
     logs: string[];
 } {
     const events: { type: GameEventType; rendered: string; channel: string }[] = [];
     const statuses: unknown[] = [];
+    const serverStarts: unknown[] = [];
+    const serverStops: unknown[] = [];
     const logs: string[] = [];
     const render: RenderOptions = {
         chatTemplate: DEFAULT_TEMPLATES.chat,
@@ -59,9 +64,9 @@ function makeAdapter(
         hello: {
             peerId: "koishi",
             platform: "koishi",
-            version: "0.1.0",
-            protocolVersion: "0.4.0",
-            client: "koishi-plugin-kurobridge/0.1.0",
+            version: "0.3.0",
+            protocolVersion: "1.0.0",
+            client: "koishi-plugin-kurobridge/0.3.0",
         },
         commandPrefix: overrides?.commandPrefix ?? "/",
         render,
@@ -69,6 +74,9 @@ function makeAdapter(
         ...(overrides?.commandTimeoutMs === undefined
             ? {}
             : { commandTimeoutMs: overrides.commandTimeoutMs }),
+        ...(overrides?.commandStreamIdleTimeoutMs === undefined
+            ? {}
+            : { commandStreamIdleTimeoutMs: overrides.commandStreamIdleTimeoutMs }),
         ...(overrides?.queryTimeoutMs === undefined
             ? {}
             : { queryTimeoutMs: overrides.queryTimeoutMs }),
@@ -76,9 +84,11 @@ function makeAdapter(
             onLog: (_level, msg) => logs.push(msg),
             onGameEvent: (type, rendered, channel) => events.push({ type, rendered, channel }),
             onStatus: (status) => statuses.push(status),
+            onServerStart: (body) => serverStarts.push(body),
+            onServerStop: (body) => serverStops.push(body),
         },
     });
-    return { adapter, events, statuses, logs };
+    return { adapter, events, statuses, serverStarts, serverStops, logs };
 }
 
 /** 服务端自动应答 hello（ok + 绑定快照）。 */
@@ -92,8 +102,9 @@ function autoAck(server: FakeKurobridgeServer, bindings: string[]): void {
                     ok: true,
                     serverId: "fake-server",
                     version: "1.0.0",
-                    protocolVersion: "0.4.0",
+                    protocolVersion: "1.0.0",
                     channelBindings: bindings,
+                    capabilities: ["command_streaming"],
                 },
             });
         }
@@ -115,17 +126,36 @@ function answerCommands(server: FakeKurobridgeServer, body: (id: string) => unkn
     };
 }
 
-/** 服务端应答 query → query_result（kind=bindings 回列表）。 */
+/** 服务端应答 query → query_result（按 kind 返回对应判别联合体）。 */
 function answerQueries(server: FakeKurobridgeServer): void {
     const prev = server.onClientFrame;
     server.onClientFrame = (frame, conn) => {
         prev(frame, conn);
         if (frame.header.type === "query" && frame.header.id !== undefined) {
-            server.send(conn, {
-                type: "query_result",
-                id: frame.header.id,
-                body: { ok: true, data: ["967493177"] },
-            });
+            const kind = (frame.body as { kind?: string } | undefined)?.kind;
+            if (kind === "players") {
+                server.send(conn, {
+                    type: "query_result",
+                    id: frame.header.id,
+                    body: { ok: true, kind: "players", data: ["Steve", "Alex"] },
+                });
+            } else if (kind === "status") {
+                server.send(conn, {
+                    type: "query_result",
+                    id: frame.header.id,
+                    body: {
+                        ok: true,
+                        kind: "status",
+                        data: { tps: 20, onlinePlayers: 2, uptimeSeconds: 60 },
+                    },
+                });
+            } else {
+                server.send(conn, {
+                    type: "query_result",
+                    id: frame.header.id,
+                    body: { ok: true, kind: "bindings", data: ["967493177"] },
+                });
+            }
         }
     };
 }
@@ -241,7 +271,7 @@ describe("command_result 三态渲染（pending 路由回来源频道）", () =>
     it.each([
         {
             name: "ok:false → 命令失败",
-            body: { ok: false, error: "forbidden" },
+            body: { ok: false, error: "forbidden", code: "FORBIDDEN" },
             expected: "命令失败：forbidden",
         },
         { name: "ok:true 无输出", body: { ok: true }, expected: "（命令执行成功，无输出）" },
@@ -275,7 +305,7 @@ describe("服务端事件 → 模板渲染广播", () => {
         });
         s.send(conn, { type: "join", body: { channel: "1", playerName: "Alex" } });
         s.send(conn, { type: "leave", body: { channel: "1", playerName: "Alex" } });
-        s.send(conn, { type: "death", body: { channel: "1", player: "Steve", message: "" } });
+        s.send(conn, { type: "death", body: { channel: "1", playerName: "Steve", message: "" } });
         s.send(conn, {
             type: "chat",
             body: { channel: "1", playerName: "P", content: "x".repeat(30) },
@@ -290,6 +320,60 @@ describe("服务端事件 → 模板渲染广播", () => {
         expect(
             events.filter((e) => e.type === "chat" && e.rendered.includes("x"))[0]?.rendered,
         ).toBe(`[P] ${"x".repeat(11)}…(截断)`);
+        adapter.stop();
+    });
+
+    it("新增 1.0.0 出站事件：advancement / kick / ban / broadcast / server_switch / server_start / server_stop", async () => {
+        const { adapter, events, serverStarts, serverStops } = await establishedAdapter(["1"]);
+        const s = await server();
+        const conn = s.connections[s.connections.length - 1];
+        if (conn === undefined) {
+            throw new Error("无活跃连接");
+        }
+        s.send(conn, {
+            type: "advancement",
+            body: {
+                channel: "1",
+                playerName: "Steve",
+                advancementKey: "minecraft:story/mine_diamond",
+                title: "Diamonds!",
+            },
+        });
+        s.send(conn, {
+            type: "kick",
+            body: { channel: "1", playerName: "Alex", reason: "刷屏", operator: "Admin" },
+        });
+        s.send(conn, {
+            type: "ban",
+            body: { channel: "1", playerName: "BadGuy", reason: "" },
+        });
+        s.send(conn, {
+            type: "broadcast",
+            body: { channel: "1", content: "即将维护", level: "warn" },
+        });
+        s.send(conn, {
+            type: "server_switch",
+            body: {
+                channel: "1",
+                playerName: "Steve",
+                fromServer: "lobby",
+                toServer: "survival",
+            },
+        });
+        s.send(conn, { type: "server_start", body: { serverId: "srv-1" } });
+        s.send(conn, { type: "server_stop", body: { serverId: "srv-1" } });
+        await waitFor(() => (serverStops.length > 0 ? true : null));
+        expect(events.find((e) => e.type === "advancement")?.rendered).toBe(
+            "Steve 达成了进度 [Diamonds!]",
+        );
+        expect(events.find((e) => e.type === "kick")?.rendered).toBe("Alex 被踢出了服务器：刷屏");
+        expect(events.find((e) => e.type === "ban")?.rendered).toBe("BadGuy 被封禁：无原因");
+        expect(events.find((e) => e.type === "broadcast")?.rendered).toBe("[公告] 即将维护");
+        expect(events.find((e) => e.type === "server_switch")?.rendered).toBe(
+            "Steve 从 lobby 切换到了 survival",
+        );
+        expect(serverStarts[0]).toEqual({ serverId: "srv-1" });
+        expect(serverStops[0]).toEqual({ serverId: "srv-1" });
         adapter.stop();
     });
 
@@ -324,14 +408,130 @@ describe("绑定集热更与查询", () => {
         adapter.stop();
     });
 
-    it("query bindings 往返 resolve；未建立连接直接 reject", async () => {
+    it("query bindings / players 往返 resolve；未建立连接直接 reject", async () => {
         const { adapter } = await establishedAdapter(["1"]);
         const s = await server();
         answerQueries(s);
-        const result = await adapter.query("bindings");
-        expect(result).toMatchObject({ ok: true, data: ["967493177"] });
+        const bindingsRes = await adapter.query("bindings");
+        expect(bindingsRes).toMatchObject({ ok: true, kind: "bindings", data: ["967493177"] });
+        const playersRes = await adapter.query("players");
+        expect(playersRes).toMatchObject({ ok: true, kind: "players", data: ["Steve", "Alex"] });
         adapter.stop();
         await expect(adapter.query("bindings")).rejects.toThrow("未建立连接");
+    });
+
+    it("command_result 分段流式：正常合片、重复片忽略、空 EOF 尾帧", async () => {
+        const { adapter, events } = await establishedAdapter(["1"]);
+        const s = await server();
+        const conn = s.connections[s.connections.length - 1];
+        if (conn === undefined) {
+            throw new Error("无活跃连接");
+        }
+        // 场景 1：已知 totalChunks + 重复分片忽略 + 终结后冗余帧丢弃
+        expect(adapter.forwardCommand("1", "u1", "list")).toBe(true);
+        const cmd1 = await waitFor(() => s.frames.find((f) => f.header.type === "command") ?? null);
+        const id1 = cmd1.header.id as string;
+        s.send(conn, {
+            type: "command_result",
+            id: id1,
+            body: { ok: true, output: ["line1"], chunkIndex: 0, totalChunks: 2, isFinal: false },
+        });
+        // 重复分片 0：应忽略不重复追加
+        s.send(conn, {
+            type: "command_result",
+            id: id1,
+            body: { ok: true, output: ["line1"], chunkIndex: 0, totalChunks: 2, isFinal: false },
+        });
+        s.send(conn, {
+            type: "command_result",
+            id: id1,
+            body: { ok: true, output: ["line2"], chunkIndex: 1, totalChunks: 2, isFinal: true },
+        });
+        // 终结后冗余帧：应丢弃
+        s.send(conn, {
+            type: "command_result",
+            id: id1,
+            body: { ok: true, output: ["extra"], chunkIndex: 2, isFinal: true },
+        });
+        await waitFor(() => (events.length === 1 ? true : null));
+        await new Promise((r) => setTimeout(r, 40));
+        expect(events).toHaveLength(1);
+        expect(events[0]?.rendered).toBe("line1\nline2");
+
+        // 场景 2：未知 totalChunks + 空 EOF 尾帧
+        s.frames.length = 0;
+        expect(adapter.forwardCommand("1", "u1", "plugins")).toBe(true);
+        const cmd2 = await waitFor(() => s.frames.find((f) => f.header.type === "command") ?? null);
+        const id2 = cmd2.header.id as string;
+        s.send(conn, {
+            type: "command_result",
+            id: id2,
+            body: { ok: true, output: ["chunkA"], chunkIndex: 0, isFinal: false },
+        });
+        s.send(conn, {
+            type: "command_result",
+            id: id2,
+            body: { ok: true, chunkIndex: 1, isFinal: true },
+        });
+        await waitFor(() => (events.length === 2 ? true : null));
+        expect(events[1]?.rendered).toBe("chunkA");
+        adapter.stop();
+    });
+
+    it("command_result 分段流式异常：中途错误终结、乱序中止、流间空闲超时", async () => {
+        const s = await server();
+        s.frames.length = 0;
+        autoAck(s, ["1"]);
+        const { adapter, events } = makeAdapter(`ws://127.0.0.1:${s.port}`, {
+            commandStreamIdleTimeoutMs: 50,
+        });
+        adapter.start();
+        const conn = await s.nextConnection();
+        await waitFor(() => (adapter.getBindings().length > 0 ? true : null));
+
+        // 1. 中途错误终结
+        expect(adapter.forwardCommand("1", "u1", "cmd1")).toBe(true);
+        const cmd1 = await waitFor(() => s.frames.find((f) => f.header.type === "command") ?? null);
+        const id1 = cmd1.header.id as string;
+        s.send(conn, {
+            type: "command_result",
+            id: id1,
+            body: { ok: true, output: ["partial"], chunkIndex: 0, isFinal: false },
+        });
+        s.send(conn, {
+            type: "command_result",
+            id: id1,
+            body: { ok: false, error: "stream aborted", code: "INTERNAL_ERROR" },
+        });
+        await waitFor(() => (events.length === 1 ? true : null));
+        expect(events[0]?.rendered).toBe("命令失败：stream aborted");
+
+        // 2. 乱序跳号中止
+        s.frames.length = 0;
+        expect(adapter.forwardCommand("1", "u1", "cmd2")).toBe(true);
+        const cmd2 = await waitFor(() => s.frames.find((f) => f.header.type === "command") ?? null);
+        const id2 = cmd2.header.id as string;
+        s.send(conn, {
+            type: "command_result",
+            id: id2,
+            body: { ok: true, output: ["skip"], chunkIndex: 1, isFinal: true },
+        });
+        await waitFor(() => (events.length === 2 ? true : null));
+        expect(events[1]?.rendered).toContain("分片乱序");
+
+        // 3. 流间空闲超时
+        s.frames.length = 0;
+        expect(adapter.forwardCommand("1", "u1", "cmd3")).toBe(true);
+        const cmd3 = await waitFor(() => s.frames.find((f) => f.header.type === "command") ?? null);
+        const id3 = cmd3.header.id as string;
+        s.send(conn, {
+            type: "command_result",
+            id: id3,
+            body: { ok: true, output: ["first"], chunkIndex: 0, isFinal: false },
+        });
+        await waitFor(() => (events.length === 3 ? true : null));
+        expect(events[2]?.rendered).toContain("接收超时");
+        adapter.stop();
     });
 
     it("commandPending 超时清理：超时后迟到的 command_result 被丢弃", async () => {

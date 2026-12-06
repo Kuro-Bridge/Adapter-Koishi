@@ -14,7 +14,12 @@ import type {
     ServerEventMessage,
 } from "../connection.ts";
 import { KurobridgeConnection } from "../connection.ts";
-import { type HelloAckOkBody, WS_SUBPROTOCOL } from "../protocol/index.ts";
+import {
+    ERROR_CODES,
+    type HelloAckOkBody,
+    KNOWN_CAPABILITIES,
+    WS_SUBPROTOCOL,
+} from "../protocol/index.ts";
 import { type FakeKurobridgeServer, startFakeKurobridgeServer, waitFor } from "../test-support.ts";
 
 /** 测试快参数（重连/心跳/握手超时全部加速，抖动归零保确定性）。 */
@@ -44,9 +49,10 @@ function makeConnection(
         hello: {
             peerId: "koishi",
             platform: "koishi",
-            version: "0.1.0",
-            protocolVersion: "0.4.0",
-            client: "koishi-plugin-kurobridge/0.1.0",
+            version: "0.3.0",
+            protocolVersion: "1.0.0",
+            client: "koishi-plugin-kurobridge/0.3.0",
+            capabilities: [KNOWN_CAPABILITIES.COMMAND_STREAMING],
         },
         ...FAST,
         onEstablished: (ack) => established.push(ack),
@@ -68,8 +74,9 @@ function autoAck(server: FakeKurobridgeServer, bindings: string[], serverId = "f
                     ok: true,
                     serverId,
                     version: "1.0.0",
-                    protocolVersion: "0.4.0",
+                    protocolVersion: "1.0.0",
                     channelBindings: bindings,
+                    capabilities: [KNOWN_CAPABILITIES.COMMAND_STREAMING],
                 },
             });
         }
@@ -108,12 +115,15 @@ describe("握手", () => {
         expect(hello?.body).toMatchObject({
             peerId: "koishi",
             platform: "koishi",
-            version: "0.1.0",
-            protocolVersion: "0.4.0",
-            client: "koishi-plugin-kurobridge/0.1.0",
+            version: "0.3.0",
+            protocolVersion: "1.0.0",
+            client: "koishi-plugin-kurobridge/0.3.0",
+            capabilities: [KNOWN_CAPABILITIES.COMMAND_STREAMING],
         });
-        // ack ok：绑定快照透出
+        // ack ok：绑定快照与协商能力透出
         expect(established[0]?.channelBindings).toEqual(["967493177"]);
+        expect(conn.hasCapability(KNOWN_CAPABILITIES.COMMAND_STREAMING)).toBe(true);
+        expect(conn.getNegotiatedCapabilities()).toEqual([KNOWN_CAPABILITIES.COMMAND_STREAMING]);
         conn.stop();
         void conn0;
     });
@@ -127,8 +137,8 @@ describe("握手", () => {
             hello: {
                 peerId: "koishi",
                 platform: "koishi",
-                version: "0.1.0",
-                protocolVersion: "0.4.0",
+                version: "0.3.0",
+                protocolVersion: "1.0.0",
                 token: "secret-token",
             },
         });
@@ -148,6 +158,54 @@ describe("握手", () => {
         expect(hello2).toBeDefined();
         expect((hello2?.body as { token?: string } | undefined)?.token).toBeUndefined();
         noToken.conn.stop();
+    });
+
+    it("capabilities 交集协商：去重发送，仅启用双方交集并静默忽略未知能力", async () => {
+        const s = await server();
+        s.frames.length = 0;
+        s.onClientFrame = (frame, conn) => {
+            if (frame.header.type === "hello" && frame.header.id !== undefined) {
+                s.send(conn, {
+                    type: "hello_ack",
+                    id: frame.header.id,
+                    body: {
+                        ok: true,
+                        serverId: "fake-server",
+                        version: "1.0.0",
+                        protocolVersion: "1.0.0",
+                        channelBindings: [],
+                        // 服务端返回包含未知能力与重复项
+                        capabilities: [
+                            KNOWN_CAPABILITIES.COMMAND_STREAMING,
+                            "future_cap",
+                            KNOWN_CAPABILITIES.COMMAND_STREAMING,
+                        ],
+                    },
+                });
+            }
+        };
+        const { conn, established } = makeConnection(`ws://127.0.0.1:${s.port}`, {
+            hello: {
+                peerId: "koishi",
+                platform: "koishi",
+                version: "0.3.0",
+                protocolVersion: "1.0.0",
+                capabilities: [
+                    KNOWN_CAPABILITIES.COMMAND_STREAMING,
+                    KNOWN_CAPABILITIES.COMMAND_STREAMING,
+                ],
+            },
+        });
+        conn.start();
+        await s.nextConnection();
+        await waitFor(() => established[0]);
+        const hello = s.frames.find((f) => f.header.type === "hello");
+        expect((hello?.body as { capabilities?: string[] } | undefined)?.capabilities).toEqual([
+            KNOWN_CAPABILITIES.COMMAND_STREAMING,
+        ]);
+        expect(conn.getNegotiatedCapabilities()).toEqual([KNOWN_CAPABILITIES.COMMAND_STREAMING]);
+        expect(conn.hasCapability("future_cap")).toBe(false);
+        conn.stop();
     });
 
     it("子协议不匹配 → 被拒（复现服务端 handleProtocols 拒连）", async () => {
@@ -237,7 +295,11 @@ describe("心跳与出站", () => {
         await waitFor(() => s.frames.find((f) => f.header.type === "mystery_result") ?? null);
         const reply = s.frames.find((f) => f.header.type === "mystery_result");
         expect(reply?.header.id).toBe("3fa85f64-5717-4562-b3fc-2c963f66afa7");
-        expect(reply?.body).toEqual({ ok: false, error: "unknown frame type" });
+        expect(reply?.body).toEqual({
+            ok: false,
+            error: "unknown frame type",
+            code: ERROR_CODES.UNKNOWN_FRAME_TYPE,
+        });
         await new Promise((r) => setTimeout(r, 50));
         expect(s.frames.find((f) => f.header.type === "future_event_result")).toBeUndefined();
         conn.stop();
@@ -290,7 +352,7 @@ describe("重连与停止", () => {
                 s.send(conn, {
                     type: "hello_ack",
                     id: frame.header.id,
-                    body: { ok: false, reason: "auth failed" },
+                    body: { ok: false, error: "auth failed", code: ERROR_CODES.AUTH_FAILED },
                 });
                 s.close(conn, 1008, "auth failed");
             }
@@ -301,6 +363,7 @@ describe("重连与停止", () => {
         await waitFor(() => (ended.length > 0 ? ended[0] : null));
         expect(established).toHaveLength(0);
         expect(ended[0]?.permanent).toBe(true);
+        expect(ended[0]?.errorCode).toBe(ERROR_CODES.AUTH_FAILED);
         expect(ended[0]?.detail).toContain("auth failed");
         // 等若干退避周期：不应有第二次连接
         await new Promise((r) => setTimeout(r, 150));

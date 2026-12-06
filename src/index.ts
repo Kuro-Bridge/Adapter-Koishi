@@ -3,16 +3,17 @@
  *
  * 配置经 Schema 声明（控制台可编辑）；hello 身份：peerId = config.name、
  * platform 固定 koishi、version = 插件包版本（运行时解析，失败退 unknown + warn）、
- * client 缺省 koishi-plugin-kurobridge/<版本>。入站挂 ctx.on("message")
- * （不占 middleware）；自过滤 userId === selfId 防环；游戏事件按在线 bot 平台拼
- * platform:channel 后 ctx.broadcast（广播侧依赖 optional database）；dispose → adapter.stop()。
+ * client 缺省 koishi-plugin-kurobridge/<版本>、capabilities 声明 command_streaming。
+ * 入站挂 ctx.on("message")（不占 middleware）；自过滤 userId === selfId 防环；
+ * 游戏事件按在线 bot 平台拼 platform:channel 后 ctx.broadcast（广播侧依赖 optional database）；
+ * dispose → adapter.stop()。
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Context, Schema, type Session } from "koishi";
 import { KurobridgeAdapter } from "./adapter.js";
 import type { KurobridgeHello } from "./connection.js";
-import { PROTOCOL_VERSION } from "./protocol/index.js";
+import { KNOWN_CAPABILITIES, PROTOCOL_VERSION } from "./protocol/index.js";
 import { DEFAULT_MAX_MESSAGE_LENGTH, DEFAULT_TEMPLATES } from "./translate.js";
 
 export const name = "kurobridge";
@@ -47,6 +48,16 @@ export interface Config {
     leaveTemplate: string;
     /** 玩家死亡渲染模板（占位符 {player}/{message}）。 */
     deathTemplate: string;
+    /** 玩家进度/成就渲染模板（占位符 {player}/{title}）。 */
+    advancementTemplate?: string;
+    /** 玩家被踢出渲染模板（占位符 {player}/{reason}/{operator}）。 */
+    kickTemplate?: string;
+    /** 玩家被封禁渲染模板（占位符 {player}/{reason}/{operator}）。 */
+    banTemplate?: string;
+    /** 系统/插件广播渲染模板（占位符 {content}/{source}/{level}）。 */
+    broadcastTemplate?: string;
+    /** 代理端跨服切换渲染模板（占位符 {player}/{from}/{to}）。 */
+    serverSwitchTemplate?: string;
     /** § 色码剥离（色码在多数聊天端显示为乱码）。 */
     stripColorCodes: boolean;
     /** 出站文本长度上限（UTF-16 码元，超长截断）。 */
@@ -82,6 +93,21 @@ export const Config: Schema<Config> = Schema.object({
     deathTemplate: Schema.string()
         .default(DEFAULT_TEMPLATES.death)
         .description("玩家死亡模板（{player}/{message}）"),
+    advancementTemplate: Schema.string()
+        .default(DEFAULT_TEMPLATES.advancement)
+        .description("玩家进度/成就模板（{player}/{title}）"),
+    kickTemplate: Schema.string()
+        .default(DEFAULT_TEMPLATES.kick)
+        .description("玩家被踢出模板（{player}/{reason}/{operator}）"),
+    banTemplate: Schema.string()
+        .default(DEFAULT_TEMPLATES.ban)
+        .description("玩家被封禁模板（{player}/{reason}/{operator}）"),
+    broadcastTemplate: Schema.string()
+        .default(DEFAULT_TEMPLATES.broadcast)
+        .description("系统/插件广播模板（{content}/{source}/{level}）"),
+    serverSwitchTemplate: Schema.string()
+        .default(DEFAULT_TEMPLATES.serverSwitch)
+        .description("代理端跨服切换模板（{player}/{from}/{to}）"),
     stripColorCodes: Schema.boolean()
         .default(true)
         .description("剥离 § 色码（多数聊天端显示为乱码）"),
@@ -115,7 +141,7 @@ export function apply(ctx: Context, config: Config): void {
         logger.warn("运行时取不到插件包版本，hello.version/client 以退化值上报");
     }
     let client = config.client;
-    if (client === undefined) {
+    if (client === undefined || client === "") {
         client =
             version === null ? "koishi-plugin-kurobridge" : `koishi-plugin-kurobridge/${version}`;
     }
@@ -125,11 +151,12 @@ export function apply(ctx: Context, config: Config): void {
         platform: "koishi",
         version: version ?? "unknown",
         protocolVersion: PROTOCOL_VERSION,
+        capabilities: [KNOWN_CAPABILITIES.COMMAND_STREAMING],
     };
     if (config.token !== "") {
         hello.token = config.token;
     }
-    if (client !== undefined) {
+    if (client !== "") {
         hello.client = client;
     }
 
@@ -143,6 +170,17 @@ export function apply(ctx: Context, config: Config): void {
             joinTemplate: config.joinTemplate,
             leaveTemplate: config.leaveTemplate,
             deathTemplate: config.deathTemplate,
+            ...(config.advancementTemplate === undefined
+                ? {}
+                : { advancementTemplate: config.advancementTemplate }),
+            ...(config.kickTemplate === undefined ? {} : { kickTemplate: config.kickTemplate }),
+            ...(config.banTemplate === undefined ? {} : { banTemplate: config.banTemplate }),
+            ...(config.broadcastTemplate === undefined
+                ? {}
+                : { broadcastTemplate: config.broadcastTemplate }),
+            ...(config.serverSwitchTemplate === undefined
+                ? {}
+                : { serverSwitchTemplate: config.serverSwitchTemplate }),
             stripColorCodes: config.stripColorCodes,
             maxMessageLength: config.maxMessageLength,
         },
@@ -198,7 +236,14 @@ export function apply(ctx: Context, config: Config): void {
                     tps: status.tps,
                     onlinePlayers: status.onlinePlayers,
                     uptimeSeconds: status.uptimeSeconds,
+                    ...(status.players === undefined ? {} : { players: status.players }),
                 });
+            },
+            onServerStart: (body) => {
+                logger.info("服务器已启动就绪", body);
+            },
+            onServerStop: (body) => {
+                logger.info("服务器即将关闭", body);
             },
         },
     });

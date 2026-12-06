@@ -10,7 +10,9 @@
 | :--- | :--- |
 | `onLog(level, msg, extra?)` | 全部日志（连接层日志经此透传） |
 | `onGameEvent(type, rendered, channel)` | 渲染完成的游戏事件 / 命令回执，宿主负责广播到平台频道 |
-| `onStatus(status)` | 服务器状态帧透传（全服状态，无 channel） |
+| `onStatus(status)` | 服务器状态帧透传（全服状态，无 channel，含可选 `players`） |
+| `onServerStart?(body)` | 服务器启动就绪通知（1.0.0 全服生命周期事件，无 channel） |
+| `onServerStop?(body)` | 服务器即将关闭通知（1.0.0 全服生命周期事件，无 channel） |
 
 **调用面**：
 
@@ -20,8 +22,9 @@
 | `handleInbound(channel, userId, sender, elements)` | 入站消息统一入口（装配层 `message` 事件接入） |
 | `forwardChat(channel, sender, elements)` | 平台 → 游戏聊天（绑定过滤 + 降级 + chat 帧） |
 | `forwardCommand(channel, userId, command)` | 群指令 → 游戏命令（不做绑定过滤） |
-| `query(kind)` | `status` / `bindings` 查询，返回 Promise |
+| `query(kind)` | `status` / `bindings` / `players` 查询，返回 Promise |
 | `getBindings()` | 当前绑定频道集快照（调试用） |
+| `getNegotiatedCapabilities()` / `hasCapability(cap)` | 当前连接协商启用的能力查询（如 `command_streaming`） |
 
 ## 绑定集镜像
 
@@ -41,7 +44,7 @@
 
 `command` 与 `query` 均以 UUID 为关联键：
 
-- **commandPending**（`UUID → 来源频道`）：command 帧发送成功后登记；`command_result` 按登记路由回来源频道，渲染后经 `onGameEvent("command_result", ...)` 交宿主广播；无对应 pending（迟到 / 重复回执）debug 丢弃。发送失败不登记。
+- **commandPending**（`UUID → { channel, timer, stream? }`）：command 帧发送成功后登记；`command_result` 按登记路由回来源频道，支持单帧与 1.0.0 分段流式重组（`chunkIndex` 严格连续递增、重复分片忽略、乱序/总数突变/中途错误立即中止、流间空闲超时 30s 与单流缓冲上限保护），完结后渲染经 `onGameEvent("command_result", ...)` 交宿主广播；无对应 pending（迟到 / 终结后冗余帧）debug 丢弃。发送失败不登记。
 - **queryPending**（`UUID → { resolve, reject, timer }`）：连接未建立直接 reject；query 帧发送成功后登记，`query_result` resolve 对应 Promise；超时（缺省 10s，对齐服务端 IPC 超时）reject 并清理。
 - **stop() 统一清理**：全部未决查询 reject（不留悬挂 Promise 与定时器），命令 pending 清空（回执作废）。
 
@@ -50,8 +53,9 @@
 | 帧 | 处置 |
 | :--- | :--- |
 | `pong` | 忽略（心跳应答） |
-| `chat` / `join` / `leave` / `death` | 取 body 字段渲染模板后经 `onGameEvent` 回宿主；字段名差异：join/leave 取 `playerName`，death 取 `player` + `message`（照抄协议 SSOT，不「修正」） |
+| `chat` / `join` / `leave` / `death` / `advancement` / `kick` / `ban` / `broadcast` / `server_switch` | 取 body 字段渲染模板后经 `onGameEvent` 回宿主（1.0.0 起玩家事件统一使用 `playerName`） |
 | `status` | 直通 `onStatus`（全服状态，无 channel） |
+| `server_start` / `server_stop` | 直通 `onServerStart` / `onServerStop`（全服生命周期事件，无 channel） |
 | `bindings_updated` | 落地为新绑定快照 |
 | `command_result` / `query_result` | 按 UUID 关联（见上节） |
 

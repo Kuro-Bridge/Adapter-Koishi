@@ -3,14 +3,15 @@
  *
  * 入站（平台→MC）：Koishi 元素树降级为纯文本（无法表达的类型静默跳过，
  * br 转换行、p 递归子树不额外换行，空白返回 null = 不发——协议要求 content 非空）。
- * 出站（MC→平台）：四模板占位符渲染（{player}/{content}/{message}，缺省变量代空串、
- * 未知占位符原样保留）+ § 色码剥离（配置开关）+ 长度截断（UTF-16 码元）。
+ * 出站（MC→平台）：游戏事件模板占位符渲染（chat/join/leave/death/advancement/
+ * kick/ban/broadcast/server_switch，缺省变量代空串、未知占位符原样保留）+
+ * § 色码剥离（配置开关）+ 长度截断（UTF-16 码元）。
  *
  * 不 import koishi：TreeElement 是 Koishi `h` 元素的最小结构面
  * （type/attrs/children，text 内容承载在 attrs.content），装配层直接传
  * session.elements 即结构匹配。
  */
-import type { CommandResultBody } from "./protocol/index.js";
+import type { WsCommandResultBody } from "./protocol/index.js";
 
 /** Koishi 元素树最小结构面（h 元素的结构子集；装配传 session.elements）。 */
 export interface TreeElement {
@@ -19,8 +20,19 @@ export interface TreeElement {
     children: TreeElement[];
 }
 
-/** 模板占位符全集（chat 用 content、death 用 message；player 四类通用）。 */
-export const TEMPLATE_PLACEHOLDERS = ["player", "content", "message"] as const;
+/** 模板占位符全集。 */
+export const TEMPLATE_PLACEHOLDERS = [
+    "player",
+    "content",
+    "message",
+    "title",
+    "reason",
+    "operator",
+    "source",
+    "level",
+    "from",
+    "to",
+] as const;
 
 /** 出站渲染缺省。 */
 export const DEFAULT_TEMPLATES = {
@@ -28,6 +40,11 @@ export const DEFAULT_TEMPLATES = {
     join: "{player} 加入了服务器",
     leave: "{player} 离开了服务器",
     death: "{player} {message}",
+    advancement: "{player} 达成了进度 [{title}]",
+    kick: "{player} 被踢出了服务器：{reason}",
+    ban: "{player} 被封禁：{reason}",
+    broadcast: "[公告] {content}",
+    serverSwitch: "{player} 从 {from} 切换到了 {to}",
 } as const;
 
 /** 出站文本长度上限缺省。 */
@@ -45,18 +62,39 @@ export interface RenderOptions {
     joinTemplate: string;
     leaveTemplate: string;
     deathTemplate: string;
+    advancementTemplate?: string;
+    kickTemplate?: string;
+    banTemplate?: string;
+    broadcastTemplate?: string;
+    serverSwitchTemplate?: string;
     stripColorCodes: boolean;
     maxMessageLength: number;
 }
 
-/** 游戏事件四类（服务端事件帧的渲染分发表）。 */
-export type GameEventKind = "chat" | "join" | "leave" | "death";
+/** 游戏事件类型（服务端频道级事件帧的渲染分发表）。 */
+export type GameEventKind =
+    | "chat"
+    | "join"
+    | "leave"
+    | "death"
+    | "advancement"
+    | "kick"
+    | "ban"
+    | "broadcast"
+    | "server_switch";
 
-/** 渲染模板变量（player 必有；content = 聊天内容；message = 死亡消息）。 */
+/** 渲染模板变量（按事件类型选用）。 */
 export interface TemplateVars {
-    player: string;
+    player?: string;
     content?: string;
     message?: string;
+    title?: string;
+    reason?: string;
+    operator?: string;
+    source?: string;
+    level?: string;
+    from?: string;
+    to?: string;
 }
 
 // ---- 入站：平台 → MC（元素树降级） ----
@@ -140,7 +178,8 @@ export function stripColorCodes(text: string): string {
 }
 
 /** 模板变量单次替换正则（避免变量值中包含占位符时被二次替换）。 */
-const TEMPLATE_VAR_PATTERN = /\{(player|content|message)\}/g;
+const TEMPLATE_VAR_PATTERN =
+    /\{(player|content|message|title|reason|operator|source|level|from|to)\}/g;
 
 /** 超长截断（含省略标记总长不超过 maxLength；避免劈断 UTF-16 代理对）。 */
 export function truncateText(text: string, maxLength: number): string {
@@ -161,12 +200,19 @@ export function truncateText(text: string, maxLength: number): string {
     return `${text.slice(0, end)}${TRUNCATE_SUFFIX}`;
 }
 
-/** 渲染模板：单次正则替换 {player}/{content}/{message}（缺省变量代空串，未知占位符原样保留）。 */
+/** 渲染模板：单次正则替换已知占位符（缺省变量代空串，未知占位符原样保留）。 */
 export function renderTemplate(template: string, vars: TemplateVars): string {
     const table: Record<string, string> = {
-        player: vars.player,
+        player: vars.player ?? "",
         content: vars.content ?? "",
         message: vars.message ?? "",
+        title: vars.title ?? "",
+        reason: vars.reason ?? "",
+        operator: vars.operator ?? "",
+        source: vars.source ?? "",
+        level: vars.level ?? "",
+        from: vars.from ?? "",
+        to: vars.to ?? "",
     };
     return template.replaceAll(TEMPLATE_VAR_PATTERN, (_match, key: string) => table[key] ?? "");
 }
@@ -178,8 +224,8 @@ function finalize(text: string, opts: RenderOptions): string {
 }
 
 /**
- * 游戏事件 → 平台文本（chat/join/leave/death 四模板；death 的 message 空串以
- * 「死亡了」代入——Bukkit deathMessage 为 null 时服务端以空串兜底）。
+ * 游戏事件 → 平台文本（death 的 message 空串以「死亡了」代入，kick/ban 的 reason 空串以
+ * 「无原因」代入）。
  */
 export function renderGameEvent(
     kind: GameEventKind,
@@ -187,34 +233,54 @@ export function renderGameEvent(
     opts: RenderOptions,
 ): string {
     let template: string;
-    let resolved: TemplateVars;
+    let resolved: TemplateVars = vars;
     switch (kind) {
         case "chat":
             template = opts.chatTemplate;
-            resolved = vars;
             break;
         case "join":
             template = opts.joinTemplate;
-            resolved = vars;
             break;
         case "leave":
             template = opts.leaveTemplate;
-            resolved = vars;
             break;
         case "death":
             template = opts.deathTemplate;
             resolved = {
-                player: vars.player,
+                ...vars,
                 message:
                     vars.message === "" || vars.message === undefined ? "死亡了" : vars.message,
             };
+            break;
+        case "advancement":
+            template = opts.advancementTemplate ?? DEFAULT_TEMPLATES.advancement;
+            break;
+        case "kick":
+            template = opts.kickTemplate ?? DEFAULT_TEMPLATES.kick;
+            resolved = {
+                ...vars,
+                reason: vars.reason === "" || vars.reason === undefined ? "无原因" : vars.reason,
+            };
+            break;
+        case "ban":
+            template = opts.banTemplate ?? DEFAULT_TEMPLATES.ban;
+            resolved = {
+                ...vars,
+                reason: vars.reason === "" || vars.reason === undefined ? "无原因" : vars.reason,
+            };
+            break;
+        case "broadcast":
+            template = opts.broadcastTemplate ?? DEFAULT_TEMPLATES.broadcast;
+            break;
+        case "server_switch":
+            template = opts.serverSwitchTemplate ?? DEFAULT_TEMPLATES.serverSwitch;
             break;
     }
     return finalize(renderTemplate(template, resolved), opts);
 }
 
 /** command_result body → 平台文本（ok 合并 output；error → 命令失败：{error}；同过剥离+截断）。 */
-export function renderCommandResult(body: CommandResultBody, opts: RenderOptions): string {
+export function renderCommandResult(body: WsCommandResultBody, opts: RenderOptions): string {
     let text: string;
     if (!body.ok) {
         text = `命令失败：${body.error}`;

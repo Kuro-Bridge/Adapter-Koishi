@@ -4,7 +4,7 @@
  * 入站降级（元素树→文本）、出站渲染（四模板/色码剥离/截断）、command_result 三态。
  */
 import { describe, expect, it } from "vitest";
-import type { CommandResultBody } from "../protocol/index.ts";
+import type { WsCommandResultBody } from "../protocol/index.ts";
 import {
     DEFAULT_MAX_MESSAGE_LENGTH,
     DEFAULT_TEMPLATES,
@@ -152,6 +152,34 @@ describe("renderGameEvent（MC → 平台模板渲染）", () => {
         ).toBe("Steve Steve fell from a high place");
     });
 
+    it("新增出站事件默认模板（advancement / kick / ban / broadcast / server_switch）", () => {
+        expect(
+            renderGameEvent("advancement", { player: "Steve", title: "Diamonds!" }, opts()),
+        ).toBe("Steve 达成了进度 [Diamonds!]");
+        expect(renderGameEvent("kick", { player: "Steve", reason: "违规" }, opts())).toBe(
+            "Steve 被踢出了服务器：违规",
+        );
+        expect(renderGameEvent("kick", { player: "Steve", reason: "" }, opts())).toBe(
+            "Steve 被踢出了服务器：无原因",
+        );
+        expect(renderGameEvent("ban", { player: "Steve", reason: "开挂" }, opts())).toBe(
+            "Steve 被封禁：开挂",
+        );
+        expect(renderGameEvent("ban", { player: "Steve", reason: "" }, opts())).toBe(
+            "Steve 被封禁：无原因",
+        );
+        expect(renderGameEvent("broadcast", { content: "服务器即将重启" }, opts())).toBe(
+            "[公告] 服务器即将重启",
+        );
+        expect(
+            renderGameEvent(
+                "server_switch",
+                { player: "Steve", from: "lobby", to: "survival" },
+                opts(),
+            ),
+        ).toBe("Steve 从 lobby 切换到了 survival");
+    });
+
     it("death message 空串以「死亡了」代入", () => {
         expect(renderGameEvent("death", { player: "Steve", message: "" }, opts())).toBe(
             "Steve 死亡了",
@@ -220,22 +248,22 @@ describe("renderCommandResult（命令结果三态）", () => {
     it.each([
         {
             name: "ok:false → 命令失败：{error}",
-            body: { ok: false, error: "forbidden" } as CommandResultBody,
+            body: { ok: false, error: "forbidden", code: "FORBIDDEN" } as WsCommandResultBody,
             expected: "命令失败：forbidden",
         },
         {
             name: "ok:true 无 output →（命令执行成功，无输出）",
-            body: { ok: true } as CommandResultBody,
+            body: { ok: true } as WsCommandResultBody,
             expected: "（命令执行成功，无输出）",
         },
         {
             name: "ok:true 空 output 数组 →（命令执行成功，无输出）",
-            body: { ok: true, output: [] } as CommandResultBody,
+            body: { ok: true, output: [] } as WsCommandResultBody,
             expected: "（命令执行成功，无输出）",
         },
         {
             name: "ok:true 有 output → join 换行",
-            body: { ok: true, output: ["line1", "line2"] } as CommandResultBody,
+            body: { ok: true, output: ["line1", "line2"] } as WsCommandResultBody,
             expected: "line1\nline2",
         },
     ])("$name", ({ body, expected }) => {

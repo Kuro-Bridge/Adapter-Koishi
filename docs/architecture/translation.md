@@ -20,14 +20,14 @@
 
 ## 出站：模板渲染管线
 
-四类游戏事件（chat / join / leave / death）与命令回执共用一条后处理管线：
+九类频道游戏事件（chat / join / leave / death / advancement / kick / ban / broadcast / server_switch）与命令回执共用一条后处理管线：
 
 ```text
 renderTemplate（占位符替换） → stripColorCodes（开关） → truncateText（UTF-16 截断）
 ```
 
-- **占位符**：`{player}` / `{content}` / `{message}`；缺省变量代空串，未知占位符原样保留。chat 用 `{content}`、death 用 `{message}`，`{player}` 四类通用。
-- **death 兜底**：`message` 为空串或缺失时以「死亡了」代入（Bukkit deathMessage 为 null 时服务端以空串下发）。
+- **占位符**：`{player}` / `{content}` / `{message}` / `{title}` / `{reason}` / `{operator}` / `{source}` / `{level}` / `{from}` / `{to}`；缺省变量代空串，未知占位符原样保留。
+- **空串兜底**：`death` 的 `message` 为空串或缺失时以「死亡了」代入；`kick` / `ban` 的 `reason` 为空串或缺失时以「无原因」代入。
 - **色码剥离**：`§[0-9a-fk-or]`（MC legacy 格式化码）整体移除；`stripColorCodes` 开关控制，缺省开——色码在多数聊天端显示为乱码。
 - **截断**：按 UTF-16 码元（`String.length`）计，超 `maxMessageLength`（缺省 1500）丢弃超限部分并追加「…(截断)」。
 
@@ -39,6 +39,11 @@ renderTemplate（占位符替换） → stripColorCodes（开关） → truncate
 | `joinTemplate` | `{player} 加入了服务器` |
 | `leaveTemplate` | `{player} 离开了服务器` |
 | `deathTemplate` | `{player} {message}` |
+| `advancementTemplate` | `{player} 达成了进度 [{title}]` |
+| `kickTemplate` | `{player} 被踢出了服务器：{reason}` |
+| `banTemplate` | `{player} 被封禁：{reason}` |
+| `broadcastTemplate` | `[公告] {content}` |
+| `serverSwitchTemplate` | `{player} 从 {from} 切换到了 {to}` |
 
 ## 命令回执渲染（renderCommandResult）
 

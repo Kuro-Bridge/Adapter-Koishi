@@ -4,24 +4,29 @@
  * 状态机 `idle → connecting → establishing → established ↔ backoff → stopped`：
  * - 子协议 `kurobridge-ws.v1` 必带（不带被服务端握手期拒绝）；
  * - open 即发 hello（UUID，超时自断走重试；每次连接/重连都重新握手，UUID 每次新）；
- * - hello_ack 按 id 关联：ok → established + 启动应用层 ping；ok:false → 永久停止
- *   （版本/token 问题不可自愈）；
+ * - hello_ack 按 id 关联：ok → established + 能力交集协商 + 启动应用层 ping；
+ *   ok:false → 永久停止（版本/token 问题不可自愈）；
  * - close 1002（协议错误）/ 1008（鉴权失败）→ 永久停止；1001 / 1006 / 网络错误 →
  *   指数退避重连（1s 起 ×2 封顶 30s，±20% 抖动防惊群；重连成功后退避重置）；
  * - 未 established 时 send 丢弃返回 false，不积压；
- * - 未知事件帧忽略、未知请求帧回 `<type>_result` 失败回执、`_result` 结尾不回执
- *   （防乒乓），对齐 peer-guide 未知帧容忍；
+ * - 未知事件帧忽略、未知请求帧回 `<type>_result` 失败回执（带 `UNKNOWN_FRAME_TYPE`）、
+ *   `_result` 结尾不回执（防乒乓），对齐协议 1.0.0 未知帧容忍；
  * - 用户 stop() 静默（清定时器关连接，不触发 onEnded、不再重连）。
  */
 import { randomUUID } from "node:crypto";
 import { type RawData, WebSocket } from "ws";
 import {
+    type AdvancementBody,
+    advancementFrame,
+    type BanBody,
     type BindingsUpdatedBody,
+    banFrame,
     bindingsUpdatedFrame,
-    type CommandResultBody,
+    broadcastFrame,
     commandResultFrame,
     type DeathBody,
     deathFrame,
+    ERROR_CODES,
     encodeFrame,
     type GameChatBody,
     gameChatFrame,
@@ -30,15 +35,25 @@ import {
     isProtocolVersionCompatible,
     type JoinBody,
     joinFrame,
+    type KickBody,
+    kickFrame,
     type LeaveBody,
     leaveFrame,
     type PongBody,
     pongFrame,
     type QueryResultBody,
     queryResultFrame,
+    type ServerStartBody,
+    type ServerStopBody,
+    type ServerSwitchBody,
     type StatusBody,
+    type SystemBroadcastBody,
+    serverStartFrame,
+    serverStopFrame,
+    serverSwitchFrame,
     statusFrame,
     WS_SUBPROTOCOL,
+    type WsCommandResultBody,
     wireFrameSchema,
 } from "./protocol/index.js";
 
@@ -52,9 +67,16 @@ export type ServerEventMessage =
     | { type: "join"; body: JoinBody }
     | { type: "leave"; body: LeaveBody }
     | { type: "death"; body: DeathBody }
+    | { type: "advancement"; body: AdvancementBody }
+    | { type: "kick"; body: KickBody }
+    | { type: "ban"; body: BanBody }
+    | { type: "broadcast"; body: SystemBroadcastBody }
+    | { type: "server_switch"; body: ServerSwitchBody }
     | { type: "status"; body: StatusBody }
+    | { type: "server_start"; body: ServerStartBody }
+    | { type: "server_stop"; body: ServerStopBody }
     | { type: "bindings_updated"; body: BindingsUpdatedBody }
-    | { type: "command_result"; id: string; body: CommandResultBody }
+    | { type: "command_result"; id: string; body: WsCommandResultBody }
     | { type: "query_result"; id: string; body: QueryResultBody };
 
 /** 连接终止原因（onEnded 只在永久停止时触发一次；用户 stop() 不触发）。 */
@@ -63,6 +85,8 @@ export interface ConnectionEndedReason {
     permanent: boolean;
     /** WS close code（可得时）。 */
     code?: number;
+    /** 协议结构化错误码（hello_ack 拒绝且服务端携带 code 时）。 */
+    errorCode?: string;
     /** 人读描述。 */
     detail: string;
 }
@@ -75,6 +99,7 @@ export interface KurobridgeHello {
     protocolVersion: string;
     token?: string;
     client?: string;
+    capabilities?: string[];
 }
 
 /** 连接层参数（重连节奏等可注入测试快值；生产用缺省）。 */
@@ -94,7 +119,7 @@ export interface KurobridgeConnectionOptions {
     retryMaxDelayMs: number;
     /** 退避抖动幅度 0..1（缺省 0.2 = ±20% 防惊群；测试快值传 0）。 */
     retryJitter?: number;
-    /** 握手成功（ack ok，含绑定快照）。 */
+    /** 握手成功（ack ok，含绑定快照与协商能力）。 */
     onEstablished: (ack: HelloAckOkBody) => void;
     /** 服务端业务帧（hello_ack 内部消费不回调；pong 透传由消费方忽略）。 */
     onFrame: (msg: ServerEventMessage) => void;
@@ -140,9 +165,37 @@ const SERVER_FRAME_PARSERS: Record<string, (json: unknown) => ServerEventMessage
         const ok = deathFrame.safeParse(json);
         return ok.success ? { type: "death", body: ok.data.body } : null;
     },
+    advancement: (json) => {
+        const ok = advancementFrame.safeParse(json);
+        return ok.success ? { type: "advancement", body: ok.data.body } : null;
+    },
+    kick: (json) => {
+        const ok = kickFrame.safeParse(json);
+        return ok.success ? { type: "kick", body: ok.data.body } : null;
+    },
+    ban: (json) => {
+        const ok = banFrame.safeParse(json);
+        return ok.success ? { type: "ban", body: ok.data.body } : null;
+    },
+    broadcast: (json) => {
+        const ok = broadcastFrame.safeParse(json);
+        return ok.success ? { type: "broadcast", body: ok.data.body } : null;
+    },
+    server_switch: (json) => {
+        const ok = serverSwitchFrame.safeParse(json);
+        return ok.success ? { type: "server_switch", body: ok.data.body } : null;
+    },
     status: (json) => {
         const ok = statusFrame.safeParse(json);
         return ok.success ? { type: "status", body: ok.data.body } : null;
+    },
+    server_start: (json) => {
+        const ok = serverStartFrame.safeParse(json);
+        return ok.success ? { type: "server_start", body: ok.data.body } : null;
+    },
+    server_stop: (json) => {
+        const ok = serverStopFrame.safeParse(json);
+        return ok.success ? { type: "server_stop", body: ok.data.body } : null;
     },
     bindings_updated: (json) => {
         const ok = bindingsUpdatedFrame.safeParse(json);
@@ -158,10 +211,33 @@ const SERVER_FRAME_PARSERS: Record<string, (json: unknown) => ServerEventMessage
     },
 };
 
-/** kurobridge-ws 客户端连接（子协议 + hello + 应用层 ping + 感知 close code 的指数退避）。 */
+/** 规范化出站 hello body（1.0.0：可选空串省略键、capabilities 去重）。 */
+function normalizeHelloBody(hello: KurobridgeHello): KurobridgeHello {
+    const body: KurobridgeHello = {
+        peerId: hello.peerId,
+        platform: hello.platform,
+        version: hello.version,
+        protocolVersion: hello.protocolVersion,
+    };
+    if (hello.token !== undefined && hello.token !== "") {
+        body.token = hello.token;
+    }
+    if (hello.client !== undefined && hello.client !== "") {
+        body.client = hello.client;
+    }
+    if (hello.capabilities !== undefined) {
+        body.capabilities = [...new Set(hello.capabilities)];
+    }
+    return body;
+}
+
+/** kurobridge-ws 客户端连接（子协议 + hello + 能力协商 + 应用层 ping + 感知 close code 的指数退避）。 */
 export class KurobridgeConnection {
     private readonly opts: KurobridgeConnectionOptions;
     private readonly jitterRatio: number;
+    private readonly normalizedHello: KurobridgeHello;
+    private readonly localCapabilities: ReadonlySet<string>;
+    private negotiatedCapabilities: ReadonlySet<string> = new Set();
     private state: ConnectionState = "idle";
     private ws: WebSocket | null = null;
     /** 用户主动 stop（其后一切 close 都不再重连、不上报 onEnded）。 */
@@ -179,11 +255,23 @@ export class KurobridgeConnection {
     constructor(opts: KurobridgeConnectionOptions) {
         this.opts = opts;
         this.jitterRatio = opts.retryJitter ?? 0.2;
+        this.normalizedHello = normalizeHelloBody(opts.hello);
+        this.localCapabilities = new Set(this.normalizedHello.capabilities ?? []);
     }
 
     /** 当前是否已建立（ack ok）。 */
     isEstablished(): boolean {
         return this.state === "established";
+    }
+
+    /** 当前连接是否协商启用了指定能力（双方交集）。 */
+    hasCapability(capability: string): boolean {
+        return this.negotiatedCapabilities.has(capability);
+    }
+
+    /** 当前连接协商启用的能力列表快照。 */
+    getNegotiatedCapabilities(): string[] {
+        return [...this.negotiatedCapabilities];
     }
 
     /** 启动：发起首次连接（异步，结果经回调上报；重复调用幂等）。 */
@@ -201,6 +289,7 @@ export class KurobridgeConnection {
         }
         this.userStopped = true;
         this.clearTimers();
+        this.negotiatedCapabilities = new Set();
         this.state = "stopped";
         const ws = this.ws;
         this.ws = null;
@@ -265,7 +354,7 @@ export class KurobridgeConnection {
         this.state = "establishing";
         this.pendingHelloId = randomUUID();
         this.ws.send(
-            encodeFrame({ type: "hello", id: this.pendingHelloId, body: this.opts.hello }),
+            encodeFrame({ type: "hello", id: this.pendingHelloId, body: this.normalizedHello }),
         );
         // 握手超时兜底（服务端也有 10s hello 超时，双保险）
         this.helloTimer = setTimeout(() => {
@@ -291,7 +380,7 @@ export class KurobridgeConnection {
             this.log("warn", "帧骨架非法，忽略", { text: text.slice(0, 200) });
             return;
         }
-        const { type } = wire.data.header;
+        const { type, id } = wire.data.header;
         if (type === "hello") {
             this.log("warn", "收到非预期的 hello 帧，忽略");
             return;
@@ -304,7 +393,7 @@ export class KurobridgeConnection {
             this.log("warn", "握手完成前收到非 hello_ack 帧，忽略", { type, state: this.state });
             return;
         }
-        const msg = this.parseServerFrame(type, json);
+        const msg = this.parseServerFrame(type, id, json);
         if (msg !== null) {
             if (msg.type === "pong") {
                 this.clearPongTimer();
@@ -314,10 +403,14 @@ export class KurobridgeConnection {
     }
 
     /** 已知 type 的具体 schema 校验（未知 type 走容忍；body 非法 warn 丢弃）。 */
-    private parseServerFrame(type: string, json: unknown): ServerEventMessage | null {
+    private parseServerFrame(
+        type: string,
+        id: string | undefined,
+        json: unknown,
+    ): ServerEventMessage | null {
         const parser = SERVER_FRAME_PARSERS[type];
         if (parser === undefined) {
-            this.handleUnknownFrame(type, headerId(json));
+            this.handleUnknownFrame(type, id);
             return null;
         }
         const msg = parser(json);
@@ -327,7 +420,7 @@ export class KurobridgeConnection {
         return msg;
     }
 
-    /** 未知帧容忍（对齐 peer-guide）：事件帧忽略；请求帧回 `<type>_result` 失败回执；`_result` 结尾不回执（防乒乓）。 */
+    /** 未知帧容忍（对齐 1.0.0 规范）：事件帧忽略；请求帧回 `<type>_result` 失败回执（带 UNKNOWN_FRAME_TYPE）；`_result` 结尾不回执（防乒乓）。 */
     private handleUnknownFrame(type: string, id: string | undefined): void {
         if (id === undefined) {
             this.log("debug", "未知事件帧，忽略", { type });
@@ -338,10 +431,14 @@ export class KurobridgeConnection {
             return;
         }
         this.log("debug", "未知请求帧，回执 unknown frame type", { type });
-        this.send({ type: `${type}_result`, id, body: { ok: false, error: "unknown frame type" } });
+        this.send({
+            type: `${type}_result`,
+            id,
+            body: { ok: false, error: "unknown frame type", code: ERROR_CODES.UNKNOWN_FRAME_TYPE },
+        });
     }
 
-    /** hello_ack 处理：ok → 建立；ok:false → 永久停止（版本/鉴权问题不可自愈）。 */
+    /** hello_ack 处理：ok → 能力交集协商并建立；ok:false → 永久停止（版本/鉴权问题不可自愈）。 */
     private handleHelloAck(json: unknown): void {
         if (this.state !== "establishing") {
             this.log("warn", "非握手阶段收到 hello_ack，忽略", { state: this.state });
@@ -357,18 +454,34 @@ export class KurobridgeConnection {
             return;
         }
         if (!parsed.data.body.ok) {
-            this.log("error", "握手被拒，停止重连", { reason: parsed.data.body.reason });
-            this.reject(`hello_ack: ${parsed.data.body.reason}`);
+            const { error, code } = parsed.data.body;
+            this.log(
+                "error",
+                "握手被拒，停止重连",
+                code === undefined ? { error } : { error, code },
+            );
+            this.reject(`hello_ack: ${error}`, undefined, code);
             return;
         }
         const ack = parsed.data.body;
-        if (!isProtocolVersionCompatible(this.opts.hello.protocolVersion, ack.protocolVersion)) {
+        if (
+            !isProtocolVersionCompatible(this.normalizedHello.protocolVersion, ack.protocolVersion)
+        ) {
             // 主版本协商在服务端（已接受才会回 ok），此处仅告警异常不一致
             this.log("warn", "hello_ack 版本与本地声明主版本不一致", {
                 peer: ack.protocolVersion,
-                self: this.opts.hello.protocolVersion,
+                self: this.normalizedHello.protocolVersion,
             });
         }
+        // 防御性能力交集协商：仅启用双方均确认的能力，静默忽略未知能力
+        const negotiated = new Set<string>();
+        for (const cap of ack.capabilities ?? []) {
+            if (this.localCapabilities.has(cap)) {
+                negotiated.add(cap);
+            }
+        }
+        this.negotiatedCapabilities = negotiated;
+
         if (this.helloTimer !== null) {
             clearTimeout(this.helloTimer);
             this.helloTimer = null;
@@ -380,6 +493,7 @@ export class KurobridgeConnection {
             serverId: ack.serverId,
             version: ack.version,
             protocolVersion: ack.protocolVersion,
+            capabilities: [...negotiated],
         });
         this.opts.onEstablished(ack);
     }
@@ -441,9 +555,10 @@ export class KurobridgeConnection {
     }
 
     /** 永久拒绝：关闭连接，不再重连，上报 onEnded。 */
-    private reject(detail: string, code?: number): void {
+    private reject(detail: string, code?: number, errorCode?: string): void {
         this.rejected = true;
         this.clearTimers();
+        this.negotiatedCapabilities = new Set();
         this.state = "stopped";
         const ws = this.ws;
         this.ws = null;
@@ -451,6 +566,9 @@ export class KurobridgeConnection {
         const reason: ConnectionEndedReason = { permanent: true, detail };
         if (code !== undefined) {
             reason.code = code;
+        }
+        if (errorCode !== undefined) {
+            reason.errorCode = errorCode;
         }
         this.opts.onEnded(reason);
     }
@@ -464,6 +582,7 @@ export class KurobridgeConnection {
         this.stopPing();
         const wasEstablished = this.state === "established";
         this.ws = null;
+        this.negotiatedCapabilities = new Set();
         if (wasEstablished) {
             this.opts.onDisconnected?.();
         }
@@ -505,19 +624,6 @@ export class KurobridgeConnection {
             this.connect();
         }, delay);
     }
-}
-
-/** 从已解析的原始帧 JSON 取 header.id（容忍缺失）。 */
-function headerId(json: unknown): string | undefined {
-    if (typeof json !== "object" || json === null) {
-        return undefined;
-    }
-    const header = (json as { header?: unknown }).header;
-    if (typeof header !== "object" || header === null) {
-        return undefined;
-    }
-    const id = (header as { id?: unknown }).id;
-    return typeof id === "string" ? id : undefined;
 }
 
 /** 将 ws RawData（Buffer / ArrayBuffer / Buffer[]）安全转为 UTF-8 字符串。 */

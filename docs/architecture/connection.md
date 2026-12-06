@@ -28,8 +28,8 @@
 ## 握手
 
 - WS 必带子协议 `kurobridge-ws.v1`，不带会被服务端握手期拒绝。
-- hello 字段 `peerId` / `platform` / `version` / `protocolVersion` 必填，`token` 非空才带，`client` 可选（身份解析见 [assembly.md](assembly.md)）。
-- hello_ack 按 header.id 与请求关联：id 不匹配 warn 忽略；ok → 建立（ack 携带 `channelBindings` 快照，交核心落地）；ok:false → 永久停止。
+- hello 字段 `peerId` / `platform` / `version` / `protocolVersion` 必填，`token` / `client` 非空才带（1.0.0 禁止空串），`capabilities` 可选（发送前去重，身份解析见 [assembly.md](assembly.md)）。
+- hello_ack 按 header.id 与请求关联：id 不匹配 warn 忽略；ok → 与本地声明能力做防御性交集协商后建立（ack 携带 `channelBindings` 快照与协商后 `capabilities?`）；ok:false（统一 `errorBodySchema`，含 `error` 与可选 `code`）→ 永久停止。
 - hello_ack 版本与本地声明主版本不一致仅 warn（主版本协商在服务端，已接受才会回 ok）。
 
 ## 重连退避
@@ -57,12 +57,12 @@
 | :--- | :--- |
 | 无 id（事件帧） | debug 忽略 |
 | 有 id 且 type 以 `_result` 结尾（响应帧） | debug 忽略，不回执（防乒乓） |
-| 有 id（请求帧） | 回 `<type>_result`，body `{ ok: false, error: "unknown frame type" }` |
+| 有 id（请求帧） | 回 `<type>_result`，body `{ ok: false, error: "unknown frame type", code: "UNKNOWN_FRAME_TYPE" }` |
 
 ## 对核心层的回调接口
 
 | 回调 | 语义 |
 | :--- | :--- |
 | `onEstablished(ack)` | 握手成功，携带含绑定快照的 ack |
-| `onFrame(msg)` | 服务端业务帧扁平消息（pong / chat / join / leave / death / status / bindings_updated / command_result / query_result） |
-| `onEnded(reason)` | 仅永久停止时触发一次（用户 stop 不触发），含 permanent 标记、可得时的 close code 与人读描述 |
+| `onFrame(msg)` | 服务端业务帧扁平消息（pong / chat / join / leave / death / advancement / kick / ban / broadcast / server_switch / status / server_start / server_stop / bindings_updated / command_result / query_result） |
+| `onEnded(reason)` | 仅永久停止时触发一次（用户 stop 不触发），含 permanent 标记、可得时的 close code、协议 `errorCode` 与人读描述 |

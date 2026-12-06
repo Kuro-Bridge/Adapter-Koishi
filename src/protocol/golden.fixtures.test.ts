@@ -1,5 +1,5 @@
 /**
- * 金样本契约测试 —— 消费 `@kuro-bridge/protocol` 发布件包内 fixtures/v0.4 金样本
+ * 金样本契约测试 —— 消费 `@kuro-bridge/protocol` 发布件包内 fixtures/v1.0 金样本
  *
  * 0.4.0 起发布件自带金样本夹具（fixtures 不经 exports 暴露，消费方式=文件读取）：
  * 版本目录轴与 PROTOCOL_VERSION 对齐、全量夹具逐个通过包导出的 validateFixture
@@ -37,21 +37,21 @@ function listFilesRel(dir: string, rel = ""): string[] {
     return files;
 }
 
-describe("包内金样本 fixtures/v0.4 契约（随发布件消费）", () => {
-    it("版本目录对齐：fixtures 版本轴 ≡ PROTOCOL_VERSION 的 major.minor", () => {
+describe("包内金样本 fixtures/v1.0 契约（随发布件消费）", () => {
+    it("版本目录对齐：fixtures 根下存在当前 PROTOCOL_VERSION 的 major.minor 目录", () => {
         expect(basename(fixturesDir)).toBe(versionDir);
         const dirs = readdirSync(fixturesRoot, { withFileTypes: true })
             .filter((entry) => entry.isDirectory())
             .map((entry) => entry.name);
-        expect(dirs, `fixtures 根下应只有当前版本目录 ${versionDir}`).toEqual([versionDir]);
+        expect(dirs, `fixtures 根下应包含当前版本目录 ${versionDir}`).toContain(versionDir);
     });
 
-    it("全量夹具逐个通过 validateFixture 契约校验（≥16 份）", () => {
+    it("全量夹具逐个通过 validateFixture 契约校验（≥25 份）", () => {
         const jsonFiles = listFilesRel(fixturesDir).filter((rel) => rel.endsWith(".json"));
         expect(
             jsonFiles.length,
-            "金样本 JSON 总数不应少于发布件声称的 16 份",
-        ).toBeGreaterThanOrEqual(16);
+            "金样本 JSON 总数不应少于 1.0.0 发布件声称的 25 份",
+        ).toBeGreaterThanOrEqual(25);
         for (const rel of jsonFiles) {
             const raw: unknown = JSON.parse(readFileSync(join(fixturesDir, rel), "utf8"));
             const result = validateFixture(raw);

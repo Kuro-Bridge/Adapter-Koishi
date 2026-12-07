@@ -64,7 +64,7 @@
     "fallow": "^3.49.0",
     "tsdown": "^0.22.14",
     "typescript": "7.0.2",
-    "vitest": "^4.1.10"
+    "vitest": "^5.1.2"
   },
   "koishi": {
     "description": {

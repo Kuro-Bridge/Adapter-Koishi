@@ -24,10 +24,10 @@
   "publishConfig": {
     "access": "public"
   },
-  "homepage": "https://github.com/Kuro-Bridge/Adapter-koishi#readme",
+  "homepage": "https://github.com/Kuro-Bridge/Adapter-Koishi#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Kuro-Bridge/Adapter-koishi.git"
+    "url": "git+https://github.com/Kuro-Bridge/Adapter-Koishi.git"
   },
   "keywords": [
     "chatbot",
@@ -42,16 +42,16 @@
     "lint": "biome lint .",
     "format": "biome format --write .",
     "check": "biome check . && tsc --noEmit",
+    "check:fallow": "bunx fallow --only dead-code,dupes,architecture --fail-on-issues",
     "fix": "biome check --write . && tsc --noEmit",
     "changeset": "changeset",
-    "gate": "bun run check && bun run test && bun run build:quiet",
+    "gate": "bun run check && bun run check:fallow && bun run test && bun run build:quiet",
     "verify:release": "bun scripts/verify-release.ts",
     "release": "changeset version && bun run gate && bun run verify:release"
   },
   "dependencies": {
     "@kuro-bridge/protocol": "^1.0.0",
-    "ws": "^8.18.0",
-    "zod": "^4.0.0"
+    "ws": "^8.18.0"
   },
   "peerDependencies": {
     "koishi": "npm:@koishi-ce/koishi-shim@^4.18.11"
@@ -61,6 +61,7 @@
     "@changesets/cli": "^2.31.1",
     "@types/node": "^26.4.0",
     "@types/ws": "^8.18.0",
+    "fallow": "^3.49.0",
     "tsdown": "^0.22.14",
     "typescript": "7.0.2",
     "vitest": "^4.1.10"

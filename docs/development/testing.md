@@ -1,12 +1,12 @@
 # 测试体系
 
-`bun run test`（vitest run）。测试与源码同置 `src/`（`*.test.ts`），因此同时被 biome 与 tsc 覆盖（两者均只扫 src）。分层与源码一一对应：协议 golden 契约、连接层状态机、翻译层表驱动纯函数、适配层假服务端全链路、装配层集成；`src/test-support.ts` 是测试支撑，不进构建产物（构建入口仅 `src/index.ts`）。
+`bun run test`（vitest run）。测试放置在 `src/__tests__/` 与 `src/protocol/*.test.ts`，因此同时被 biome 与 tsc 覆盖（两者均只扫 `src`）。分层与源码一一对应：协议 golden 契约、连接层状态机、翻译层表驱动纯函数、适配层假服务端全链路、装配层集成；`src/test-support.ts` 是测试支撑，不进构建产物（构建入口仅 `src/index.ts`）。
 
 ## 假服务端（test-support.ts）
 
 `startFakeKurobridgeServer()` 以 ws 库起真端口（`listen(0)` 动态分配）的假 `kurobridge-ws` 服务端：
 
-- `handleProtocols` 复刻 MC 侧 NodeWsServer 的握手校验：不带子协议 `kurobridge-ws.v1` 直接拒连（`handshakes` 记录每次握手结果）。
+- `handleProtocols` 复刻 MC 侧服务端（Omni / PureJE）的握手校验：不带子协议 `kurobridge-ws.v1` 直接拒连（`handshakes` 记录每次握手结果）。
 - `frames` 跨连接累计记录客户端帧（已 JSON 解析）；`onClientFrame` 可注入逐帧应答行为；`nextConnection()` 等待下一个连接。
 - `send` / `close`（指定 close code）/ `stop`；`stop()` 先 terminate 全部连接再 `wss.close`——残留连接会让 close 回调永不触发、用例挂起。
 

@@ -6,7 +6,7 @@
  *
  * 对宿主暴露回调：onLog / onGameEvent(type, rendered, channel)（宿主广播到平台）/
  * onStatus（服务器状态帧透传，StatusBody 无 channel）/ onServerStart / onServerStop。
- * 宿主调用面：start / handleInbound（绑定过滤 + 降级 + 命令前缀分流）/ forwardChat /
+ * 宿主调用面：start / handleInbound（绑定过滤 + 降级 + 命令前缀分流）/
  * forwardCommand（不做绑定过滤，对齐服务端 dispatchCommand 语义）/ query / stop。
  */
 import { randomUUID } from "node:crypto";
@@ -166,16 +166,6 @@ export class KurobridgeAdapter {
         return [...this.bindings];
     }
 
-    /** 当前连接协商启用的能力列表快照。 */
-    getNegotiatedCapabilities(): string[] {
-        return this.connection.getNegotiatedCapabilities();
-    }
-
-    /** 当前连接是否协商启用了指定能力。 */
-    hasCapability(capability: string): boolean {
-        return this.connection.hasCapability(capability);
-    }
-
     /**
      * 入站消息统一入口（装配传入 session 要素）：绑定过滤（命令不受限）→ 元素降级 →
      * 命令前缀分流（空命令忽略）→ chat 帧。
@@ -196,15 +186,6 @@ export class KurobridgeAdapter {
                 return false; // 空命令忽略
             }
             return this.forwardCommand(channel, userId, command);
-        }
-        return this.sendChat(channel, sender, content);
-    }
-
-    /** 平台 → 游戏聊天（绑定过滤 + 降级 + chat 帧）。 */
-    forwardChat(channel: string, sender: string, elements: readonly TreeElement[]): boolean {
-        const content = degradeElements(elements);
-        if (content === null) {
-            return false;
         }
         return this.sendChat(channel, sender, content);
     }
@@ -274,117 +255,6 @@ export class KurobridgeAdapter {
         switch (msg.type) {
             case "pong":
                 break;
-            case "chat":
-                this.emitGameEvent(
-                    "chat",
-                    renderGameEvent(
-                        "chat",
-                        { player: msg.body.playerName, content: msg.body.content },
-                        this.opts.render,
-                    ),
-                    msg.body.channel,
-                );
-                break;
-            case "join":
-                this.emitGameEvent(
-                    "join",
-                    renderGameEvent("join", { player: msg.body.playerName }, this.opts.render),
-                    msg.body.channel,
-                );
-                break;
-            case "leave":
-                this.emitGameEvent(
-                    "leave",
-                    renderGameEvent("leave", { player: msg.body.playerName }, this.opts.render),
-                    msg.body.channel,
-                );
-                break;
-            case "death":
-                this.emitGameEvent(
-                    "death",
-                    renderGameEvent(
-                        "death",
-                        { player: msg.body.playerName, message: msg.body.message },
-                        this.opts.render,
-                    ),
-                    msg.body.channel,
-                );
-                break;
-            case "advancement":
-                this.emitGameEvent(
-                    "advancement",
-                    renderGameEvent(
-                        "advancement",
-                        { player: msg.body.playerName, title: msg.body.title },
-                        this.opts.render,
-                    ),
-                    msg.body.channel,
-                );
-                break;
-            case "kick":
-                this.emitGameEvent(
-                    "kick",
-                    renderGameEvent(
-                        "kick",
-                        {
-                            player: msg.body.playerName,
-                            reason: msg.body.reason,
-                            ...(msg.body.operator === undefined
-                                ? {}
-                                : { operator: msg.body.operator }),
-                        },
-                        this.opts.render,
-                    ),
-                    msg.body.channel,
-                );
-                break;
-            case "ban":
-                this.emitGameEvent(
-                    "ban",
-                    renderGameEvent(
-                        "ban",
-                        {
-                            player: msg.body.playerName,
-                            reason: msg.body.reason,
-                            ...(msg.body.operator === undefined
-                                ? {}
-                                : { operator: msg.body.operator }),
-                        },
-                        this.opts.render,
-                    ),
-                    msg.body.channel,
-                );
-                break;
-            case "broadcast":
-                this.emitGameEvent(
-                    "broadcast",
-                    renderGameEvent(
-                        "broadcast",
-                        {
-                            content: msg.body.content,
-                            ...(msg.body.source === undefined ? {} : { source: msg.body.source }),
-                            ...(msg.body.level === undefined ? {} : { level: msg.body.level }),
-                        },
-                        this.opts.render,
-                    ),
-                    msg.body.channel,
-                );
-                break;
-            case "server_switch":
-                this.emitGameEvent(
-                    "server_switch",
-                    renderGameEvent(
-                        "server_switch",
-                        {
-                            player: msg.body.playerName,
-                            from: msg.body.fromServer,
-                            to: msg.body.toServer,
-                        },
-                        this.opts.render,
-                    ),
-                    msg.body.channel,
-                );
-                break;
             case "status":
                 this.opts.callbacks.onStatus(msg.body);
                 break;
@@ -403,6 +273,74 @@ export class KurobridgeAdapter {
             case "query_result":
                 this.handleQueryResult(msg.id, msg.body);
                 break;
+            default:
+                this.handleGameEventFrame(msg);
+                break;
+        }
+    }
+
+    /** 服务端频道级游戏事件渲染与分发。 */
+    private handleGameEventFrame(msg: Extract<ServerEventMessage, { type: GameEventKind }>): void {
+        const rendered = this.renderGameEventFrame(msg);
+        this.emitGameEvent(msg.type, rendered, msg.body.channel);
+    }
+
+    private renderGameEventFrame(
+        msg: Extract<ServerEventMessage, { type: GameEventKind }>,
+    ): string {
+        switch (msg.type) {
+            case "chat":
+                return renderGameEvent(
+                    "chat",
+                    { player: msg.body.playerName, content: msg.body.content },
+                    this.opts.render,
+                );
+            case "join":
+            case "leave":
+                return renderGameEvent(msg.type, { player: msg.body.playerName }, this.opts.render);
+            case "death":
+                return renderGameEvent(
+                    "death",
+                    { player: msg.body.playerName, message: msg.body.message },
+                    this.opts.render,
+                );
+            case "advancement":
+                return renderGameEvent(
+                    "advancement",
+                    { player: msg.body.playerName, title: msg.body.title },
+                    this.opts.render,
+                );
+            case "kick":
+            case "ban":
+                return renderGameEvent(
+                    msg.type,
+                    {
+                        player: msg.body.playerName,
+                        reason: msg.body.reason,
+                        ...(msg.body.operator === undefined ? {} : { operator: msg.body.operator }),
+                    },
+                    this.opts.render,
+                );
+            case "broadcast":
+                return renderGameEvent(
+                    "broadcast",
+                    {
+                        content: msg.body.content,
+                        ...(msg.body.source === undefined ? {} : { source: msg.body.source }),
+                        ...(msg.body.level === undefined ? {} : { level: msg.body.level }),
+                    },
+                    this.opts.render,
+                );
+            case "server_switch":
+                return renderGameEvent(
+                    "server_switch",
+                    {
+                        player: msg.body.playerName,
+                        from: msg.body.fromServer,
+                        to: msg.body.toServer,
+                    },
+                    this.opts.render,
+                );
         }
     }
 
@@ -423,51 +361,62 @@ export class KurobridgeAdapter {
             this.opts.callbacks.onLog("debug", "command_result 无对应 pending，丢弃", { id });
             return;
         }
-
         // 错误帧（含流式中途异常终结）：立即终结并释放已缓存分片
         if (!body.ok) {
-            clearTimeout(pending.timer);
-            this.commandPending.delete(id);
-            this.emitGameEvent(
-                "command_result",
-                renderCommandResult(body, this.opts.render),
-                pending.channel,
-            );
+            this.finishCommandPending(id, pending, body);
             return;
         }
-
-        const isChunked = body.chunkIndex !== undefined && body.isFinal !== undefined;
-        if (!isChunked) {
-            clearTimeout(pending.timer);
-            this.commandPending.delete(id);
+        if (body.chunkIndex === undefined || body.isFinal === undefined) {
             if (pending.stream !== undefined) {
-                this.opts.callbacks.onLog("warn", "分段流进行中收到非分段 command_result，中止", {
+                this.abortCommandStream(
                     id,
-                });
-                this.emitGameEvent(
-                    "command_result",
-                    renderCommandResult(
-                        { ok: false, error: "命令输出分片格式异常，已中止" },
-                        this.opts.render,
-                    ),
-                    pending.channel,
+                    pending,
+                    "分段流进行中收到非分段 command_result，中止",
+                    "命令输出分片格式异常，已中止",
                 );
                 return;
             }
-            this.emitGameEvent(
-                "command_result",
-                renderCommandResult(body, this.opts.render),
-                pending.channel,
-            );
+            this.finishCommandPending(id, pending, body);
             return;
         }
+        this.handleCommandStreamChunk(id, pending, body, body.chunkIndex, body.isFinal);
+    }
 
-        const chunkIndex = body.chunkIndex;
-        const isFinal = body.isFinal;
-        if (chunkIndex === undefined || isFinal === undefined) {
-            return;
-        }
+    /** 终结命令 pending 并渲染广播最终回执。 */
+    private finishCommandPending(
+        id: string,
+        pending: CommandPendingEntry,
+        body: WsCommandResultBody,
+    ): void {
+        clearTimeout(pending.timer);
+        this.commandPending.delete(id);
+        this.emitGameEvent(
+            "command_result",
+            renderCommandResult(body, this.opts.render),
+            pending.channel,
+        );
+    }
 
+    /** 中止异常分段流并通知来源频道。 */
+    private abortCommandStream(
+        id: string,
+        pending: CommandPendingEntry,
+        logMsg: string,
+        userError: string,
+        extra?: Record<string, unknown>,
+    ): void {
+        this.opts.callbacks.onLog("warn", logMsg, { id, ...extra });
+        this.finishCommandPending(id, pending, { ok: false, error: userError });
+    }
+
+    /** 处理单个分段流式 command_result 分片。 */
+    private handleCommandStreamChunk(
+        id: string,
+        pending: CommandPendingEntry,
+        body: Extract<WsCommandResultBody, { ok: true }>,
+        chunkIndex: number,
+        isFinal: boolean,
+    ): void {
         const stream: CommandStreamState = pending.stream ?? {
             nextIndex: 0,
             totalChunks: body.totalChunks,
@@ -475,8 +424,6 @@ export class KurobridgeAdapter {
             totalChars: 0,
             truncated: false,
         };
-
-        // 重复帧：直接丢弃，不重复追加输出
         if (chunkIndex < stream.nextIndex) {
             this.opts.callbacks.onLog("debug", "command_result 重复分片，忽略", {
                 id,
@@ -485,107 +432,100 @@ export class KurobridgeAdapter {
             });
             return;
         }
-
-        // 乱序/跳号：立即中止并释放缓冲
         if (chunkIndex !== stream.nextIndex) {
-            clearTimeout(pending.timer);
-            this.commandPending.delete(id);
-            this.opts.callbacks.onLog("warn", "command_result 分片乱序，中止流", {
+            this.abortCommandStream(
                 id,
-                chunkIndex,
-                expected: stream.nextIndex,
-            });
-            this.emitGameEvent(
-                "command_result",
-                renderCommandResult(
-                    { ok: false, error: "命令输出分片乱序，已中止" },
-                    this.opts.render,
-                ),
-                pending.channel,
+                pending,
+                "command_result 分片乱序，中止流",
+                "命令输出分片乱序，已中止",
+                {
+                    chunkIndex,
+                    expected: stream.nextIndex,
+                },
             );
             return;
         }
-
-        // totalChunks 一致性校验
-        if (
-            stream.totalChunks !== undefined &&
-            body.totalChunks !== undefined &&
-            body.totalChunks !== stream.totalChunks
-        ) {
-            clearTimeout(pending.timer);
-            this.commandPending.delete(id);
-            this.opts.callbacks.onLog("warn", "command_result totalChunks 变更，中止流", {
-                id,
-                previous: stream.totalChunks,
-                current: body.totalChunks,
-            });
-            this.emitGameEvent(
-                "command_result",
-                renderCommandResult(
-                    { ok: false, error: "命令输出分片总数不一致，已中止" },
-                    this.opts.render,
-                ),
-                pending.channel,
-            );
+        if (!this.syncStreamTotalChunks(id, pending, stream, body.totalChunks)) {
             return;
         }
-        if (stream.totalChunks === undefined && body.totalChunks !== undefined) {
-            stream.totalChunks = body.totalChunks;
-        }
-
-        // 缓冲追加（带单流字符上限保护，防止内存无限增长）
-        const maxBufferChars = Math.max(this.opts.render.maxMessageLength * 4, 65_536);
-        if (body.output !== undefined && !stream.truncated) {
-            for (const line of body.output) {
-                const nextLen = stream.totalChars + line.length + 1;
-                if (nextLen <= maxBufferChars) {
-                    stream.lines.push(line);
-                    stream.totalChars = nextLen;
-                } else {
-                    const remaining = Math.max(0, maxBufferChars - stream.totalChars);
-                    if (remaining > 0) {
-                        stream.lines.push(line.slice(0, remaining));
-                    }
-                    stream.totalChars = maxBufferChars;
-                    stream.truncated = true;
-                    break;
-                }
-            }
-        }
-
+        this.appendStreamOutput(stream, body.output);
         stream.nextIndex += 1;
         pending.stream = stream;
 
         if (isFinal) {
-            clearTimeout(pending.timer);
-            this.commandPending.delete(id);
             const finalBody: WsCommandResultBody =
                 stream.lines.length === 0 ? { ok: true } : { ok: true, output: stream.lines };
-            this.emitGameEvent(
-                "command_result",
-                renderCommandResult(finalBody, this.opts.render),
-                pending.channel,
-            );
+            this.finishCommandPending(id, pending, finalBody);
             return;
         }
+        this.armStreamIdleTimer(id, pending);
+    }
 
-        // 流尚未结束：重置流间空闲超时定时器
+    /** 校验并记录分段流 totalChunks 一致性；不一致时中止流并返回 false。 */
+    private syncStreamTotalChunks(
+        id: string,
+        pending: CommandPendingEntry,
+        stream: CommandStreamState,
+        totalChunks: number | undefined,
+    ): boolean {
+        if (
+            stream.totalChunks !== undefined &&
+            totalChunks !== undefined &&
+            totalChunks !== stream.totalChunks
+        ) {
+            this.abortCommandStream(
+                id,
+                pending,
+                "command_result totalChunks 变更，中止流",
+                "命令输出分片总数不一致，已中止",
+                { previous: stream.totalChunks, current: totalChunks },
+            );
+            return false;
+        }
+        if (stream.totalChunks === undefined && totalChunks !== undefined) {
+            stream.totalChunks = totalChunks;
+        }
+        return true;
+    }
+
+    /** 追加分段流输出行（带单流字符上限保护，防止内存无限增长）。 */
+    private appendStreamOutput(
+        stream: CommandStreamState,
+        output: readonly string[] | undefined,
+    ): void {
+        const maxBufferChars = Math.max(this.opts.render.maxMessageLength * 4, 65_536);
+        if (output === undefined || stream.truncated) {
+            return;
+        }
+        for (const line of output) {
+            const nextLen = stream.totalChars + line.length + 1;
+            if (nextLen <= maxBufferChars) {
+                stream.lines.push(line);
+                stream.totalChars = nextLen;
+            } else {
+                const remaining = Math.max(0, maxBufferChars - stream.totalChars);
+                if (remaining > 0) {
+                    stream.lines.push(line.slice(0, remaining));
+                }
+                stream.totalChars = maxBufferChars;
+                stream.truncated = true;
+                break;
+            }
+        }
+    }
+
+    /** 重置分段流相邻分片空闲超时定时器。 */
+    private armStreamIdleTimer(id: string, pending: CommandPendingEntry): void {
         clearTimeout(pending.timer);
         const idleMs =
             this.opts.commandStreamIdleTimeoutMs ?? DEFAULT_COMMAND_STREAM_IDLE_TIMEOUT_MS;
         pending.timer = setTimeout(() => {
-            this.commandPending.delete(id);
-            this.opts.callbacks.onLog("warn", "command_result 分段流空闲超时，中止并清理", {
+            this.abortCommandStream(
                 id,
-                channel: pending.channel,
-            });
-            this.emitGameEvent(
-                "command_result",
-                renderCommandResult(
-                    { ok: false, error: "命令输出流接收超时，已中止" },
-                    this.opts.render,
-                ),
-                pending.channel,
+                pending,
+                "command_result 分段流空闲超时，中止并清理",
+                "命令输出流接收超时，已中止",
+                { channel: pending.channel },
             );
         }, idleMs);
     }

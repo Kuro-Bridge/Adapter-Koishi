@@ -12,25 +12,25 @@
   - changed-files:
       - any-glob-to-any-file:
           - "/src/connection.ts"
-          - "/src/connection.test.ts"
+          - "/src/__tests__/connection.test.ts"
 
 "module: translate":
   - changed-files:
       - any-glob-to-any-file:
           - "/src/translate.ts"
-          - "/src/translate.test.ts"
+          - "/src/__tests__/translate.test.ts"
 
 "module: adapter":
   - changed-files:
       - any-glob-to-any-file:
           - "/src/adapter.ts"
-          - "/src/adapter.test.ts"
+          - "/src/__tests__/adapter.test.ts"
 
 "module: koishi":
   - changed-files:
       - any-glob-to-any-file:
           - "/src/index.ts"
-          - "/src/index.test.ts"
+          - "/src/__tests__/index.test.ts"
 
 "module: protocol":
   - changed-files:
@@ -52,6 +52,7 @@
   - changed-files:
       - any-glob-to-any-file:
           - "/*.json*"
+          - "/.fallowrc.jsonc"
           - "/tsconfig.json"
           - "/tsdown.config.ts"
 

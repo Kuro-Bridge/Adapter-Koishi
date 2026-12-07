@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+
+version: 2
+updates:
+    - package-ecosystem: npm
+      directory: "/"
+      schedule:
+          interval: weekly
+          day: monday
+          time: "09:00"
+          timezone: Asia/Shanghai
+      open-pull-requests-limit: 5
+      cooldown:
+          default-days: 1
+      labels:
+          - ci
+          - dependencies
+      ignore:
+          # 由 sync-protocol.yml 自动检查并同步。
+          - dependency-name: "@kuro-bridge/protocol"
+      groups:
+          koishi-host:
+              patterns:
+                  - koishi
+          runtime:
+              dependency-type: production
+              update-types: [minor, patch]
+          development:
+              dependency-type: development
+              update-types: [minor, patch]
+
+    - package-ecosystem: github-actions
+      directory: "/"
+      schedule:
+          interval: weekly
+          day: monday
+          time: "09:00"
+          timezone: Asia/Shanghai
+      labels:
+          - ci
+          - dependencies
+      groups:
+          github-actions:
+              patterns:
+                  - "*"

@@ -1,6 +1,6 @@
 # 连接层（connection.ts）
 
-`KurobridgeConnection` 是 `kurobridge-ws` 客户端连接：子协议握手 + hello/hello_ack 关联 + 应用层心跳 + 感知 close code 的指数退避重连。连接语义对表 KuroProtocol 的 [peer-guide](https://github.com/Kuro-Bridge/KuroProtocol/blob/main/docs/peer-guide.md)。
+`KurobridgeConnection` 是 `kurobridge-ws` 客户端连接：子协议握手 + hello/hello_ack 关联 + 应用层心跳 + 感知 close code 的指数退避重连。连接语义对表 Protocol 的 [peer-guide](https://github.com/Kuro-Bridge/Protocol/blob/main/docs/peer-guide.md)。
 
 ## 状态机
 

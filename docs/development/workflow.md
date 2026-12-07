@@ -9,10 +9,11 @@
 | 命令 | 作用 |
 | :--- | :--- |
 | `bun run check` | 门禁：biome check + tsc --noEmit（提交前必跑） |
+| `bun run check:fallow` | fallow 静态审计：dead-code + dupes + architecture 边界检查 |
 | `bun run fix` | biome 自动修复 + 类型检查 |
 | `bun run test` | vitest 全量 |
 | `bun run build` | tsdown 构建 `lib/index.cjs` + `.d.ts` |
-| `bun run gate` | 全量门禁：check + test + build（CI 与发布链同构入口） |
+| `bun run gate` | 全量门禁：check + check:fallow + test + build:quiet（CI 与发布链同构入口） |
 | `bun run verify:release` | 发布件终验：pack 清单 / files 纪律 / peer 契约（需先 build） |
 | `bun run release` | changeset version + 全量门禁 + 发布件终验（**不含 publish**，发布走流水线） |
 
@@ -49,5 +50,5 @@ tsdown 入口 `src/index.ts`，产物固定 CJS（`lib/index.cjs`）：Koishi lo
 
 ## 参考资源
 
-- 连接语义与协议契约对表：KuroProtocol [peer-guide](https://github.com/Kuro-Bridge/KuroProtocol/blob/main/docs/peer-guide.md)。
+- 连接语义与协议契约对表：Protocol [peer-guide](https://github.com/Kuro-Bridge/Protocol/blob/main/docs/peer-guide.md)。
 - 兄弟插件：宿主工作区 `external/` 下的其它插件是现成范式，拿不准的写法先看它们。

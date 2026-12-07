@@ -5,7 +5,7 @@
 > 终验，停在 `release` environment 审批；批准后由 npm 可信发布（OIDC）上架，并自动打
 > `v<version>` tag。仓库不持有任何 npm 长期 token，也没有 npm secret。
 
-流水线移植自 KuroProtocol（`docs/guides/release.md`，0.4.1 实战验证），结构性设计
+流水线移植自 Protocol（`docs/guides/release.md`），结构性设计
 原样保留；差异只有包管理器（Bun）与终验口径（本仓无金样本目录 / 版本史，终验是
 发布件面检查，见 `scripts/verify-release.ts`）。
 
@@ -42,7 +42,7 @@
 
 ## 3. 一次性配置（按顺序，均为仓库 / npm 侧设置）
 
-> 状态：§3.1 与 §3.3 已于 2026-10-25 完成；§3.2 每次重建后**当天必须完成首发**
+> 注意：§3.1 与 §3.3 为一次性仓库侧前置配置；§3.2 每次重建后**当天必须完成首发**
 >（2 天熔断，见下）。
 
 ### 3.1 Environment `release`（先建好，再合并 release.yml）
@@ -78,7 +78,7 @@ npm 的信任配置是**逐包**的，registry 只认「repository + workflow �
 
 ```powershell
 npm login
-npm trust github "koishi-plugin-kurobridge" --file release.yml --repo Kuro-Bridge/Adapter-koishi --environment release --allow-publish --yes
+npm trust github "koishi-plugin-kurobridge" --file release.yml --repo Kuro-Bridge/Adapter-Koishi --environment release --allow-publish --yes
 
 # 核对：应看到 file / repo / env / 仅 publish 权限
 npm trust list "koishi-plugin-kurobridge"

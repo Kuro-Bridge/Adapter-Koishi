@@ -9,7 +9,7 @@
  *   3. peerDependencies.koishi 存在（Koishi 市场契约：插件以 peer 单实例接入宿主）；
  *   4. publishConfig.access = public（scoped 包发布面声明，漏了会被 registry 拒）。
  *
- * 移植自 KuroProtocol scripts/verify-release.ts，按本仓形态（单包、无金样本目录、
+ * 移植自 Protocol scripts/verify-release.ts，按本仓形态（单包、无金样本目录、
  * 无版本史）瘦身为发布件面检查。
  *
  * 依赖 dist 先行：必须在 `bun run build` 之后跑（release 脚本里 gate 已含 build）。
@@ -35,7 +35,7 @@ const REQUIRED_PACK_FILES = [
 interface PackageManifest {
     readonly name: string;
     readonly version: string;
-    readonly files: readonly unknown;
+    readonly files: readonly unknown[];
     readonly peerDependencies: unknown;
     readonly publishConfig: unknown;
 }

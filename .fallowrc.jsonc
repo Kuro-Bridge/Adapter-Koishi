@@ -1,0 +1,119 @@
+{
+    // fallow 配置：本仓库专用。只记录结构边界与非生产文件排除，不放宽重复或阈值。
+    "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+    "minimumVersion": "3.49.0",
+    "rules": {
+        "circular-dependencies": "error",
+        "re-export-cycle": "error",
+        "boundary-violation": "error"
+    },
+    // 测试文件、测试支撑与独立发布/校验脚本无 Vitest 覆盖率，不参与生产健康度 CRAP 评分。
+    "health": {
+        "ignore": [
+            "src/__tests__/**",
+            "src/**/*.test.ts",
+            "src/test-support.ts",
+            "scripts/**"
+        ]
+    },
+    // 五层单向依赖边界（对齐 docs/architecture/overview.md）：
+    // assembly (src/index.ts) -> adapter -> connection / translate -> protocol
+    "boundaries": {
+        "zones": [
+            {
+                "name": "tests",
+                "patterns": [
+                    "src/__tests__/**",
+                    "src/**/*.test.ts",
+                    "src/test-support.ts"
+                ]
+            },
+            {
+                "name": "scripts",
+                "patterns": [
+                    "scripts/**",
+                    "tsdown.config.ts"
+                ]
+            },
+            {
+                "name": "assembly",
+                "patterns": [
+                    "src/index.ts"
+                ]
+            },
+            {
+                "name": "adapter",
+                "patterns": [
+                    "src/adapter.ts"
+                ]
+            },
+            {
+                "name": "connection",
+                "patterns": [
+                    "src/connection.ts"
+                ]
+            },
+            {
+                "name": "translate",
+                "patterns": [
+                    "src/translate.ts"
+                ]
+            },
+            {
+                "name": "protocol",
+                "patterns": [
+                    "src/protocol/index.ts"
+                ]
+            }
+        ],
+        "rules": [
+            {
+                "from": "protocol",
+                "allow": []
+            },
+            {
+                "from": "translate",
+                "allow": [
+                    "protocol"
+                ]
+            },
+            {
+                "from": "connection",
+                "allow": [
+                    "protocol"
+                ]
+            },
+            {
+                "from": "adapter",
+                "allow": [
+                    "connection",
+                    "translate",
+                    "protocol"
+                ]
+            },
+            {
+                "from": "assembly",
+                "allow": [
+                    "adapter",
+                    "connection",
+                    "translate",
+                    "protocol"
+                ]
+            },
+            {
+                "from": "scripts",
+                "allow": []
+            },
+            {
+                "from": "tests",
+                "allow": [
+                    "assembly",
+                    "adapter",
+                    "connection",
+                    "translate",
+                    "protocol"
+                ]
+            }
+        ]
+    }
+}

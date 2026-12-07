@@ -1,4 +1,4 @@
-# 发布流水线（npm 可信发布 / OIDC）。移植自 KuroProtocol release.yml（0.4.1 实战验证），
+# 发布流水线（npm 可信发布 / OIDC）。移植自 Protocol release.yml，
 # 差异只在包管理器（Bun 替 pnpm）与终验口径（无金样本目录/版本史，发布件面检查见
 # scripts/verify-release.ts）。结构性设计原样保留：
 #
@@ -13,7 +13,7 @@
 #            （id-token: write + environment 审批，**无** contents 写权限）
 #   tag      打 `v<version>` 注释 tag 并推送（contents: write，**无** id-token）
 #
-# 与 KuroProtocol 相同的取舍：
+# 与 Protocol 相同的取舍：
 #   · 没有 changesets/action 的 Version Packages PR：本仓版本由维护者本地 `changeset
 #     version` bump 后直推 main（AGENTS.md 工作流），CI 只负责「版本出现在 main 且不在
 #     registry」时发布。发布条件是 registry 比对，重跑天然幂等，补发直接 workflow_dispatch。
@@ -29,7 +29,7 @@
 # 前置（均为仓库 / npm 侧设置，非代码；逐条见 docs/development/release.md）：
 #   1. Settings → Environments 建 `release`，勾 Required reviewers、关闭管理员 bypass、
 #      Deployment branches 限制为 main。名字必须与 npm 信任配置的 environment claim 严格同名。
-#   2. npm 侧该包的信任配置：repository=Kuro-Bridge/Adapter-koishi、workflow=release.yml、
+#   2. npm 侧该包的信任配置：repository=Kuro-Bridge/Adapter-Koishi、workflow=release.yml、
 #      environment=release、权限只含 publish。**逐包配置**；建成后 2 天内必须完成首发。
 #   3. ruleset 保护 main 与 `v*` tag（禁删除 / 禁非快进），发布件与 git 历史才一致。
 

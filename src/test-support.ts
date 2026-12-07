@@ -2,7 +2,7 @@
  * 测试支撑：假 kurobridge-ws 服务端（ws 库起真端口）。
  *
  * 仅供相邻 *.test.ts 使用（vitest 按文件名拾取 *.test.ts；本文件不进 tsdown 构建产物
- * ——入口只有 src/index.ts）。握手子协议校验复刻 KuroAdapter NodeWsServer
+ * ——入口只有 src/index.ts）。握手子协议校验复刻 Omni NodeWsServer
  * （handleProtocols 不带 `kurobridge-ws.v1` 返回 false = 拒连）；hello 的应答行为由
  * 用例注入。适配层测试复用本支撑。
  */
@@ -53,7 +53,7 @@ export async function startFakeKurobridgeServer(): Promise<FakeKurobridgeServer>
     };
     const wss = new WebSocketServer({
         port: 0,
-        // 复刻 KuroAdapter NodeWsServer：不带子协议直接拒连
+        // 复刻 Omni NodeWsServer：不带子协议直接拒连
         handleProtocols: (protocols) => {
             const accepted = protocols.has(WS_SUBPROTOCOL) ? WS_SUBPROTOCOL : false;
             server.handshakes.push(accepted === false ? null : accepted);

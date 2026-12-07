@@ -1,0 +1,120 @@
+name: Sync Protocol dependency
+
+on:
+    schedule:
+        - cron: "41 1 * * *"
+    workflow_dispatch:
+    repository_dispatch:
+        types: [protocol-published]
+
+concurrency:
+    group: sync-protocol
+    cancel-in-progress: false
+
+permissions:
+    contents: read
+
+jobs:
+    resolve:
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        outputs:
+            changed: ${{ steps.resolve.outputs.changed }}
+            latest: ${{ steps.resolve.outputs.latest }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.2
+
+            - id: resolve
+              name: 检查并同步 @kuro-bridge/protocol@latest
+              run: |
+                  latest=$(npm view @kuro-bridge/protocol@latest version)
+                  echo "latest=$latest" >> "$GITHUB_OUTPUT"
+                  LATEST="$latest" bun -e '
+                    import { readFileSync, writeFileSync } from "node:fs";
+                    const latest = process.env.LATEST;
+                    if (!latest) throw new Error("缺少 latest 版本");
+                    const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+                    const current = pkg.dependencies?.["@kuro-bridge/protocol"] ?? "";
+                    const currentBase = current.replace(/^[\^~]/, "");
+                    if (Bun.semver.order(latest, currentBase) > 0) {
+                      pkg.dependencies["@kuro-bridge/protocol"] = `^${latest}`;
+                      writeFileSync("package.json", `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
+                    }
+                  '
+                  if git diff --quiet -- package.json; then
+                      echo 'changed=false' >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+                  bun install
+                  bun run gate
+                  echo 'changed=true' >> "$GITHUB_OUTPUT"
+
+            - if: steps.resolve.outputs.changed == 'true'
+              uses: actions/upload-artifact@v7
+              with:
+                  name: protocol-dependency
+                  path: package.json
+                  if-no-files-found: error
+                  retention-days: 3
+
+    open-pr:
+        needs: resolve
+        if: needs.resolve.outputs.changed == 'true'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        permissions:
+            contents: write
+            pull-requests: write
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - name: 确认默认分支仍对应本次解析
+              env:
+                  BASE_BRANCH: ${{ github.event.repository.default_branch }}
+              run: |
+                  current=$(git ls-remote origin "refs/heads/$BASE_BRANCH" | cut -f1)
+                  if [ "$current" != "$GITHUB_SHA" ]; then
+                      echo '::error::默认分支已更新，请重新运行以解析最新状态。'
+                      exit 1
+                  fi
+
+            - uses: actions/download-artifact@v8
+              with:
+                  name: protocol-dependency
+                  path: ${{ runner.temp }}/protocol-dependency
+
+            - name: 应用更新后的 package.json
+              run: cp "$RUNNER_TEMP/protocol-dependency/package.json" package.json
+
+            - id: app-token
+              if: vars.DEPS_APP_CLIENT_ID != '' && secrets.DEPS_APP_PRIVATE_KEY != ''
+              uses: actions/create-github-app-token@v3
+              with:
+                  client-id: ${{ vars.DEPS_APP_CLIENT_ID }}
+                  private-key: ${{ secrets.DEPS_APP_PRIVATE_KEY }}
+                  permission-contents: write
+                  permission-pull-requests: write
+
+            - name: 创建或更新协议同步 PR
+              uses: peter-evans/create-pull-request@v8
+              with:
+                  token: ${{ steps.app-token.outputs.token || github.token }}
+                  base: ${{ github.event.repository.default_branch }}
+                  branch: automation/sync-protocol
+                  add-paths: package.json
+                  commit-message: "build(deps): 同步 @kuro-bridge/protocol 至 ${{ needs.resolve.outputs.latest }}"
+                  title: "build(deps): 同步 @kuro-bridge/protocol 至 ${{ needs.resolve.outputs.latest }}"
+                  body: |
+                      自动检测到 `@kuro-bridge/protocol` 新版本 `${{ needs.resolve.outputs.latest }}`，已更新 `package.json` 依赖范围并通过 `bun run gate` 验证。
+                  labels: dependencies
+                  sign-commits: true
+                  delete-branch: true

@@ -6,7 +6,7 @@
  * 配了但超过 2 天没完成首发而失效（npm 对三者一律回 404，且在 npm CLI 里只写 verbose
  * 日志，最终只剩一句需要认证的 ENEEDAUTH）。本脚本把这层失败提前成一条可执行的报错。
  *
- * 移植自 KuroProtocol scripts/verify-trust.ts（0.4.1 实战验证过），仅默认仓库名不同。
+ * 移植自 Protocol scripts/verify-trust.ts，仅默认仓库名不同。
  *
  * 只在发布链的 publish 环（`id-token: write` + `environment: release`）里有意义：
  * 本地没有 ACTIONS_ID_TOKEN_REQUEST_*，直接红退并说明原因；不会拿任何长期凭证。
@@ -26,7 +26,7 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 /** 发布失败时打印的信任配置说明（repo 取 Actions 环境变量，避免写死仓库名）。 */
 function printTrustGuidance(name: string): void {
-    const repo = process.env["GITHUB_REPOSITORY"] ?? "Kuro-Bridge/Adapter-koishi";
+    const repo = process.env["GITHUB_REPOSITORY"] ?? "Kuro-Bridge/Adapter-Koishi";
     console.log(`${TAG} 处置（本机 npm login，npm ≥ 11.15）：`);
     console.log(
         `${TAG}   npm trust github ${name} --file release.yml --repo ${repo} ` +

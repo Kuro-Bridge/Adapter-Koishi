@@ -20,20 +20,6 @@ export interface TreeElement {
     children: TreeElement[];
 }
 
-/** 模板占位符全集。 */
-export const TEMPLATE_PLACEHOLDERS = [
-    "player",
-    "content",
-    "message",
-    "title",
-    "reason",
-    "operator",
-    "source",
-    "level",
-    "from",
-    "to",
-] as const;
-
 /** 出站渲染缺省。 */
 export const DEFAULT_TEMPLATES = {
     chat: "[{player}] {content}",
@@ -201,7 +187,7 @@ export function truncateText(text: string, maxLength: number): string {
 }
 
 /** 渲染模板：单次正则替换已知占位符（缺省变量代空串，未知占位符原样保留）。 */
-export function renderTemplate(template: string, vars: TemplateVars): string {
+function renderTemplate(template: string, vars: TemplateVars): string {
     const table: Record<string, string> = {
         player: vars.player ?? "",
         content: vars.content ?? "",
@@ -223,6 +209,34 @@ function finalize(text: string, opts: RenderOptions): string {
     return truncateText(stripped, opts.maxMessageLength);
 }
 
+const EVENT_TEMPLATES: Record<GameEventKind, (opts: RenderOptions) => string> = {
+    chat: (opts) => opts.chatTemplate,
+    join: (opts) => opts.joinTemplate,
+    leave: (opts) => opts.leaveTemplate,
+    death: (opts) => opts.deathTemplate,
+    advancement: (opts) => opts.advancementTemplate ?? DEFAULT_TEMPLATES.advancement,
+    kick: (opts) => opts.kickTemplate ?? DEFAULT_TEMPLATES.kick,
+    ban: (opts) => opts.banTemplate ?? DEFAULT_TEMPLATES.ban,
+    broadcast: (opts) => opts.broadcastTemplate ?? DEFAULT_TEMPLATES.broadcast,
+    server_switch: (opts) => opts.serverSwitchTemplate ?? DEFAULT_TEMPLATES.serverSwitch,
+};
+
+function resolveEventVars(kind: GameEventKind, vars: TemplateVars): TemplateVars {
+    if (kind === "death") {
+        return {
+            ...vars,
+            message: vars.message === "" || vars.message === undefined ? "死亡了" : vars.message,
+        };
+    }
+    if (kind === "kick" || kind === "ban") {
+        return {
+            ...vars,
+            reason: vars.reason === "" || vars.reason === undefined ? "无原因" : vars.reason,
+        };
+    }
+    return vars;
+}
+
 /**
  * 游戏事件 → 平台文本（death 的 message 空串以「死亡了」代入，kick/ban 的 reason 空串以
  * 「无原因」代入）。
@@ -232,50 +246,8 @@ export function renderGameEvent(
     vars: TemplateVars,
     opts: RenderOptions,
 ): string {
-    let template: string;
-    let resolved: TemplateVars = vars;
-    switch (kind) {
-        case "chat":
-            template = opts.chatTemplate;
-            break;
-        case "join":
-            template = opts.joinTemplate;
-            break;
-        case "leave":
-            template = opts.leaveTemplate;
-            break;
-        case "death":
-            template = opts.deathTemplate;
-            resolved = {
-                ...vars,
-                message:
-                    vars.message === "" || vars.message === undefined ? "死亡了" : vars.message,
-            };
-            break;
-        case "advancement":
-            template = opts.advancementTemplate ?? DEFAULT_TEMPLATES.advancement;
-            break;
-        case "kick":
-            template = opts.kickTemplate ?? DEFAULT_TEMPLATES.kick;
-            resolved = {
-                ...vars,
-                reason: vars.reason === "" || vars.reason === undefined ? "无原因" : vars.reason,
-            };
-            break;
-        case "ban":
-            template = opts.banTemplate ?? DEFAULT_TEMPLATES.ban;
-            resolved = {
-                ...vars,
-                reason: vars.reason === "" || vars.reason === undefined ? "无原因" : vars.reason,
-            };
-            break;
-        case "broadcast":
-            template = opts.broadcastTemplate ?? DEFAULT_TEMPLATES.broadcast;
-            break;
-        case "server_switch":
-            template = opts.serverSwitchTemplate ?? DEFAULT_TEMPLATES.serverSwitch;
-            break;
-    }
+    const template = EVENT_TEMPLATES[kind](opts);
+    const resolved = resolveEventVars(kind, vars);
     return finalize(renderTemplate(template, resolved), opts);
 }
 

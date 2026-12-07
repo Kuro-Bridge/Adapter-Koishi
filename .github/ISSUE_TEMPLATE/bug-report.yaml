@@ -54,7 +54,7 @@ body:
         - 宿主运行时: <!-- 例如 Bun 1.4.2（koishi-dev 环境） -->
         - Koishi 版本: <!-- 例如 4.18.11 -->
         - koishi-plugin-kurobridge 版本: <!-- 例如 0.2.0 -->
-        - 服务端与协议版本: <!-- 例如 KuroAdapter-Pure 0.1.0 / kurobridge-ws 0.4.0 -->
+        - 服务端与协议版本: <!-- 例如 PureJE / Omni / kurobridge-ws 1.0.0 -->
     validations:
       required: true
   - type: textarea

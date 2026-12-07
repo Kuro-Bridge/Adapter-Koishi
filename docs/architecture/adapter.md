@@ -20,11 +20,9 @@
 | :--- | :--- |
 | `start()` / `stop()` | 启动（幂等）/ 停止（先清理 pending 再停连接，静默） |
 | `handleInbound(channel, userId, sender, elements)` | 入站消息统一入口（装配层 `message` 事件接入） |
-| `forwardChat(channel, sender, elements)` | 平台 → 游戏聊天（绑定过滤 + 降级 + chat 帧） |
 | `forwardCommand(channel, userId, command)` | 群指令 → 游戏命令（不做绑定过滤） |
 | `query(kind)` | `status` / `bindings` / `players` 查询，返回 Promise |
 | `getBindings()` | 当前绑定频道集快照（调试用） |
-| `getNegotiatedCapabilities()` / `hasCapability(cap)` | 当前连接协商启用的能力查询（如 `command_streaming`） |
 
 ## 绑定集镜像
 

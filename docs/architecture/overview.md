@@ -2,12 +2,12 @@
 
 `koishi-plugin-kurobridge`（下称本插件）是 `kurobridge-ws` 的 Koishi v4 官方参考对端，在 KuroBridge 生态中承担两个职责：
 
-- **WS 客户端**：主动连入 MC 侧 KuroBridge 服务端（KuroAdapter / KuroAdapter-Pure），子协议 `kurobridge-ws.v1`，不监听任何端口；断线重连由本插件状态机自担。
+- **WS 客户端**：主动连入 MC 侧 KuroBridge 服务端（Omni / PureJE），子协议 `kurobridge-ws.v1`，不监听任何端口；断线重连由本插件状态机自担。
 - **平台渲染唯一归属**：Koishi 元素 → 游戏文本的降级、`§` 色码剥离与长度收敛只出现在本仓。
 
 ## 生态位置
 
-协议契约 SSOT 在 KuroProtocol 仓，经 npm 包 `@kuro-bridge/protocol` 消费；MC 侧是 WS 服务端（对端主动连入，服务端不回连），聊天侧是 WS 客户端。本插件是聊天侧官方对端；同一服务端可并存多个对端（如 napuketto 等第三方实现），多对端绑定同一频道会重复收到游戏事件——这是设计语义，需要隔离就让各对端绑定不同频道。
+协议契约 SSOT 在 Protocol 仓，经 npm 包 `@kuro-bridge/protocol` 消费；MC 侧是 WS 服务端（对端主动连入，服务端不回连），聊天侧是 WS 客户端。本插件是聊天侧官方对端；同一服务端可并存多个对端（如 Napuketto 等第三方实现），多对端绑定同一频道会重复收到游戏事件——这是设计语义，需要隔离就让各对端绑定不同频道。
 
 ## 分层与依赖
 

@@ -16,7 +16,7 @@
 ## 部署与配置
 
 - **安装**：在 Koishi 插件市场搜索 `kurobridge`，或执行 `npm i koishi-plugin-kurobridge`（需 Koishi `^4.18`）。
-- **对接**：在 MC 侧服务端 [PureJE](https://github.com/Kuro-Bridge/PureJE)）启用 WS 服务并配置 `token` 与 `channels` 绑定；Koishi 侧填入 `url` 与一致的 `token` 即可互通（跨公网建议经反代 TLS 终结 `wss://` 或 WireGuard）。
+- **对接**：在 MC 侧服务端（[Omni](https://github.com/Kuro-Bridge/Omni) / [PureJE](https://github.com/Kuro-Bridge/PureJE)）启用 WS 服务并配置 `token` 与 `channels` 绑定；Koishi 侧填入 `url` 与一致的 `token` 即可互通（跨公网建议经反代 TLS 终结 `wss://` 或 WireGuard）。
 - **原则**：单实例仅连接同一服务端一次，绑定表（`channels`）与管理员（`admins`）均由 MC 侧配置决定。
 
 
@@ -48,7 +48,7 @@
 **KuroBridge Adapter-Koishi** (`koishi-plugin-kurobridge`) is the official Koishi v4 peer for KuroBridge. It connects as a WebSocket client to a Minecraft-side `kurobridge-ws` server ([Omni](https://github.com/Kuro-Bridge/Omni) / [PureJE](https://github.com/Kuro-Bridge/PureJE)), bridging chat, server commands, and player lifecycle events using contracts from `@kuro-bridge/protocol` ([Protocol](https://github.com/Kuro-Bridge/Protocol)).
 
 - **Install**: `npm i koishi-plugin-kurobridge` (or search `kurobridge` in the Koishi marketplace).
-- **Check & Build**: `bun run gate` (biome + tsc + vitest + tsdown).
+- **Check & Build**: `bun run gate` (biome + tsc + fallow + vitest + tsdown).
 - **Documentation**: Maintained in Chinese; see [docs/README.md](./docs/README.md).
 
 *MIT License ([LICENSE](./LICENSE)).*

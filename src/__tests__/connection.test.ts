@@ -1,7 +1,7 @@
 /**
  * connection.test.ts：KurobridgeConnection 全链路单测。
  *
- * 用假 kurobridge-ws 服务端（ws 库真端口，握手校验复刻 KuroAdapter NodeWsServer）驱动：
+ * 用假 kurobridge-ws 服务端（ws 库真端口，握手校验复刻 Omni NodeWsServer）驱动：
  * 带子协议握手 / 不带被拒 / hello 逐字段对表 / token 有无 / 应用层 ping / pong 透传 /
  * hello 超时自断重试 / 断线指数退避重连且重发 hello / 三类永久停（hello_ack 拒绝、
  * close 1002、1008）/ 用户 stop 静默 / 未知帧容忍。重连节奏用测试快值（抖动 0）。
